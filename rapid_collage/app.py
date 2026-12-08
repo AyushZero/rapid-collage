@@ -20,7 +20,7 @@ from .ui_common import STYLE,button,number
 from .project_switch import preserve_and_reset,shortcut
 from .project import CollageProject,PRESETS,import_media,import_rapid
 from .model import PHOTOS,VIDEOS,discover
-from .layout import generate
+from .layout import generate,relative_sizes
 from .render import render
 from .workers import Task,qimage
 from .media import read_photo,video_frame
@@ -103,6 +103,15 @@ class CollageWindow(QMainWindow):
         self.width_box=QSpinBox(); self.height_box=QSpinBox()
         for box in (self.width_box,self.height_box): box.setRange(2,8192); box.setKeyboardTracking(False); box.valueChanged.connect(self.size_changed)
         form.addRow('Width (px)',self.width_box); form.addRow('Height (px)',self.height_box)
+        self.limit_sizes=QCheckBox('Limit tile size variation'); self.limit_sizes.toggled.connect(lambda value:self.change(lambda:setattr(self.project,'limit_tile_sizes',value)))
+        form.addRow(self.limit_sizes)
+        self.min_size=number(10,100,5,0); self.max_size=number(100,1000,10,0)
+        self.min_size.setSuffix('%'); self.max_size.setSuffix('%')
+        self.min_size.valueChanged.connect(lambda value:self.change(lambda:setattr(self.project,'min_tile_percent',value)))
+        self.max_size.valueChanged.connect(lambda value:self.change(lambda:setattr(self.project,'max_tile_percent',value)))
+        form.addRow('Smallest tile',self.min_size); form.addRow('Biggest tile',self.max_size)
+        size_help=QLabel('100% = average tile area. Try 80%–120% for similar sizes. Tighter limits may leave more background.'); size_help.setWordWrap(True); form.addRow(size_help)
+        self.size_range=QLabel(); self.size_range.setWordWrap(True); form.addRow(self.size_range)
         form.addRow(button('Regenerate layout',self.regenerate))
         form.addRow(button('Make selected larger',lambda:self.resize_selected(1.4)))
         form.addRow(button('Make selected smaller',lambda:self.resize_selected(1/1.4)))
@@ -182,6 +191,8 @@ class CollageWindow(QMainWindow):
         self.width_box.setValue(p.width); self.height_box.setValue(p.height)
         self.preset.setCurrentText(next((key for key,value in PRESETS.items() if value==(p.width,p.height)),'Custom'))
         self.transparent.setChecked(p.transparent)
+        self.limit_sizes.setChecked(p.limit_tile_sizes); self.min_size.setValue(p.min_tile_percent); self.max_size.setValue(p.max_tile_percent)
+        self.min_size.setEnabled(p.limit_tile_sizes); self.max_size.setEnabled(p.limit_tile_sizes)
         self.exclude.setChecked(bool(tile and tile.item.excluded)); self.crop.setChecked(bool(tile and tile.crop)); self.zoom.setValue(tile.zoom if tile else 1)
         self.duration_mode.setCurrentText(p.duration_mode); self.custom_duration.setValue(p.custom_duration); self.audio_mode.setCurrentText(p.audio_mode); self.fps.setCurrentText(str(p.fps))
         self.source_in.setValue(tile.item.trim_start if tile else 0); self.source_out.setValue((tile.item.trim_end if tile.item.trim_end is not None else tile.item.duration) if tile else 0)
@@ -204,6 +215,8 @@ class CollageWindow(QMainWindow):
         self.generation+=1; generation=self.generation
         if self.preview_cancel: self.preview_cancel.set()
         self.preview_pool.clear(); cancel=threading.Event(); self.preview_cancel=cancel
+        # Exports requested before this worker finishes must regenerate the new layout too.
+        if layout: self.project.layout={}
         snapshot=copy.deepcopy(self.project)
         def work():
             if layout or not snapshot.layout: snapshot.layout=generate(snapshot,cancel)
@@ -214,6 +227,8 @@ class CollageWindow(QMainWindow):
         def done(result):
             if result is None or generation!=self.generation: return
             self.project.layout,image,errors=result; self.canvas.project=self.project; self.canvas.image=image; self.canvas.update()
+            smallest,biggest=relative_sizes(self.project.layout)
+            self.size_range.setText(f'Current range: {smallest:.0f}%–{biggest:.0f}% of average' if self.project.layout else '')
             coverage=sum(r[2]*r[3] for r in self.project.layout.values())*100
             self.status.setText(f'{len(self.project.included())} included / {len(self.project.tiles)} total • {coverage:.1f}% tile coverage • '+(f'{len(errors)} preview errors (see status)' if errors else 'saved automatically'))
             if errors: self.statusBar().showMessage(' | '.join(errors),20000)

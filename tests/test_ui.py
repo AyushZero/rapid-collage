@@ -5,6 +5,28 @@ from PySide6.QtCore import QPoint
 from rapid_collage.app import CollageWindow,STYLE
 from rapid_collage.project import import_media
 
+def test_tile_size_controls_regenerate_undo_and_persist(tmp_path):
+    from rapid_collage.layout import relative_sizes
+    from rapid_collage.project import CollageProject
+    app=QApplication.instance(); paths=[]
+    for n,size in enumerate([(80,400),(400,80),(200,200),(300,200)]):
+        path=tmp_path/f'{n}.png'; Image.new('RGB',size,'orange').save(path); paths.append(path)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.collage.json'; w.append_tiles(import_media(paths)); w.show()
+    try:
+        wait(app,lambda:bool(w.project.layout))
+        assert w.limit_sizes.isChecked()
+        w.min_size.setValue(80); w.max_size.setValue(120)
+        assert not w.project.layout  # An immediate export must recompute instead of using stale rectangles.
+        wait(app,lambda:relative_sizes(w.project.layout)[0]>=80-1e-7 and relative_sizes(w.project.layout)[1]<=120+1e-7)
+        assert w.project.min_tile_percent==80 and w.project.max_tile_percent==120
+        assert 'Current range' in w.size_range.text()
+        w.save(); w.save_pool.waitForDone(); loaded=CollageProject.load(w.recovery)
+        assert loaded.min_tile_percent==80 and loaded.max_tile_percent==120
+        w.undo(); assert w.project.max_tile_percent==200
+        w.undo(True); assert w.project.max_tile_percent==120
+        w.limit_sizes.setChecked(False); assert not w.project.limit_tile_sizes and not w.min_size.isEnabled()
+    finally: w.close()
+
 def test_new_project_starts_empty_and_preserves_previous(tmp_path):
     from rapid_collage.project import CollageProject
     app=QApplication.instance(); path=tmp_path/'old.jpg'; Image.new('RGB',(200,100),'red').save(path)

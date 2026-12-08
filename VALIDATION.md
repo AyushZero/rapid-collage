@@ -1,5 +1,11 @@
 # Validation — 8 December 2026
 
+## Tile-size range follow-up
+
+Added persisted minimum/maximum tile areas relative to the included-tile average, with new-project defaults of 50%–200% and explicit opt-in for legacy saved projects. Candidate layouts outside the configured bounds are rejected; proportional bounded-area packings provide a non-cropping fallback. Exports requested while a changed layout is still computing regenerate its rectangles instead of using the prior layout.
+
+Tests cover one/two/many sources, mixed and extreme aspect ratios, narrow canvases, equal-area bounds, deterministic generation, non-overlap, preserved aspect ratios, weighted enlargement with an upper cap, exclusion, project round trips, legacy layout preservation, invalid limits, UI regeneration, undo/redo and persistence. The full suite passes **23 tests**. A generated mixed photo/video collage at 80%–120% was visually inspected; all seven tiles had equal normalized area, with 70.7% canvas coverage. Remaining space stays background rather than becoming an implicit crop. Native video/render regressions remain in the suite. Final pixel rounding may slightly change measured pixel areas.
+
 ## New-workspace follow-up — 8 December 2026
 
 Full regression suite after this change: **16 passed**.

@@ -4,6 +4,8 @@ from rapid_collage.project import CollageProject,Tile
 from rapid_collage.model import Item
 from rapid_collage.layout import generate
 from rapid_collage.render import render
+import pytest
+from rapid_collage.layout import relative_sizes
 
 def fixture_tiles():
     return [Tile(Item(str(n),'photo',width=w,height=h)) for n,(w,h) in enumerate([(800,400),(400,800),(600,600),(300,800),(900,500),(800,600)])]
@@ -40,3 +42,42 @@ def test_full_content_background_and_transparency(tmp_path):
     assert image.getpixel((50,50))==(255,0,0,255)
     p.save(tmp_path/'p.json')
     assert CollageProject.load(tmp_path/'p.json').layout==p.layout
+
+@pytest.mark.parametrize('count,size,limits',[(1,(1080,1920),(80,120)),(2,(1920,1080),(100,100)),(6,(1080,1080),(80,120)),(31,(101,607),(90,110))])
+def test_hard_size_bounds_preserve_proportions_and_do_not_overlap(count,size,limits):
+    tiles=[Tile(Item(str(n),'photo',width=[100,1600,400][n%3],height=[1200,200,400][n%3]),weight=[.1,10,1][n%3]) for n in range(count)]
+    p=CollageProject(tiles=tiles,width=size[0],height=size[1],min_tile_percent=limits[0],max_tile_percent=limits[1])
+    p.layout=generate(p); smallest,biggest=relative_sizes(p.layout)
+    assert smallest>=limits[0]-1e-7 and biggest<=limits[1]+1e-7
+    assert p.layout==generate(p)
+    for tile in p.tiles:
+        x,y,w,h=p.layout[tile.item.id]
+        assert x>=-1e-10 and y>=-1e-10 and x+w<=1+1e-10 and y+h<=1+1e-10
+        assert abs(w*p.width/(h*p.height)-tile.aspect)<1e-6
+    values=list(p.layout.values())
+    for i,(x,y,w,h) in enumerate(values):
+        for xx,yy,ww,hh in values[i+1:]:
+            assert min(x+w,xx+ww)-max(x,xx)<1e-8 or min(y+h,yy+hh)-max(y,yy)<1e-8
+
+def test_range_respects_enlargement_until_cap_and_exclusion():
+    tiles=[Tile(Item(str(n),'photo',width=400,height=400)) for n in range(8)]
+    p=CollageProject(tiles=tiles,min_tile_percent=80,max_tile_percent=120)
+    before=generate(p)[tiles[0].item.id]; tiles[0].weight=10
+    p.layout=generate(p); after=p.layout[tiles[0].item.id]
+    areas={k:r[2]*r[3] for k,r in p.layout.items()}; average=sum(areas.values())/len(areas)
+    assert areas[tiles[0].item.id]/average<=1.2+1e-8
+    assert after[2]*after[3]>before[2]*before[3]
+    tiles[0].item.excluded=True
+    result=generate(p); assert tiles[0].item.id not in result
+    assert relative_sizes(result)[0]>=80-1e-7
+
+def test_bounds_persist_and_legacy_projects_keep_existing_layout(tmp_path):
+    import json
+    p=CollageProject(tiles=fixture_tiles(),min_tile_percent=85,max_tile_percent=115); p.layout=generate(p)
+    path=tmp_path/'project.json'; p.save(path); loaded=CollageProject.load(path)
+    assert loaded==p and generate(loaded)==p.layout
+    data=json.loads(path.read_text()); [data.pop(field) for field in ('limit_tile_sizes','min_tile_percent','max_tile_percent')]
+    path.write_text(json.dumps(data)); legacy=CollageProject.load(path)
+    assert not legacy.limit_tile_sizes and legacy.layout==p.layout
+    data['min_tile_percent']=110; path.write_text(json.dumps(data))
+    with pytest.raises(ValueError,match='Tile size limits'): CollageProject.load(path)

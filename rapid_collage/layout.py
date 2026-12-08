@@ -38,14 +38,71 @@ def rectangles(node,x,y,w,h,result):
         rectangles(node.a,x,y,w,h*fraction,result)
         rectangles(node.b,x,y+h*fraction,w,h*(1-fraction),result)
 
+def relative_sizes(layout):
+    areas=[r[2]*r[3] for r in layout.values()]
+    if not areas or sum(areas)<=0: return 0,0
+    average=sum(areas)/len(areas)
+    return min(areas)/average*100,max(areas)/average*100
+
+def bounded_shares(tiles,minimum,maximum):
+    """Project requested weights onto feasible relative-area limits without changing weights."""
+    count=len(tiles); lower=minimum/100/count; upper=maximum/100/count
+    lo,hi=0,1/min(t.weight for t in tiles)
+    for _ in range(64):
+        scale=(lo+hi)/2
+        if sum(max(lower,min(upper,t.weight*scale)) for t in tiles)<1: lo=scale
+        else: hi=scale
+    values={t.item.id:max(lower,min(upper,t.weight*(lo+hi)/2)) for t in tiles}
+    total=sum(values.values())
+    return {k:v/total for k,v in values.items()}
+
+def bounded_candidates(tiles,desired,target,seed,cancel):
+    """Proportional shelf packings guarantee area bounds when slicing trees cannot.
+
+    All rectangles share a final uniform scale; gaps are preferable to silent crops.
+    Transposing the packing creates both horizontal and vertical arrangements.
+    """
+    rng=random.Random(seed)
+    for transposed in (False,True):
+        aspect=1/target if transposed else target
+        shapes=[]
+        for t in tiles:
+            w=math.sqrt(desired[t.item.id]*t.aspect); h=math.sqrt(desired[t.item.id]/t.aspect)
+            shapes.append((t.item.id,h if transposed else w,w if transposed else h))
+        for attempt in range(24):
+            if cancel is not None and cancel.is_set(): return
+            ordered=sorted(shapes,key=lambda s:-s[2]) if attempt==0 else list(shapes)
+            if attempt: rng.shuffle(ordered)
+            width=max(max(s[1] for s in shapes),math.sqrt(aspect)*(.55+attempt%12*.14))
+            x=y=row_height=used_width=0; packed={}
+            for identity,w,h in ordered:
+                if x and x+w>width+1e-12: y+=row_height; x=0; row_height=0
+                packed[identity]=[x,y,w,h]; x+=w; row_height=max(row_height,h); used_width=max(used_width,x)
+            height=y+row_height; scale=min(aspect/used_width,1/height)
+            dx=(1-used_width*scale/aspect)/2; dy=(1-height*scale)/2
+            result={k:[dx+x*scale/aspect,dy+y*scale,w*scale/aspect,h*scale] for k,(x,y,w,h) in packed.items()}
+            if transposed: result={k:[y,x,h,w] for k,(x,y,w,h) in result.items()}
+            yield result
+
 def generate(project,cancel=None,attempts=128):
     tiles=project.included()
     if not tiles: return {}
     rng=random.Random(project.seed)
     target=project.width/project.height
     total=sum(t.weight for t in tiles)
-    desired={t.item.id:t.weight/total for t in tiles}
+    limited=project.limit_tile_sizes
+    desired=bounded_shares(tiles,project.min_tile_percent,project.max_tile_percent) if limited else {t.item.id:t.weight/total for t in tiles}
     best=None; score=float('inf')
+    def consider(candidate):
+        nonlocal best,score
+        if limited:
+            smallest,biggest=relative_sizes(candidate)
+            if smallest<project.min_tile_percent-1e-7 or biggest>project.max_tile_percent+1e-7: return
+        area=sum(r[2]*r[3] for r in candidate.values())
+        mismatch=sum(math.log(max(1e-12,r[2]*r[3]/area)/desired[k])**2 for k,r in candidate.items())/len(tiles)
+        tiny=sum(r[2]*r[3]<.25/len(tiles) for r in candidate.values())/len(tiles)
+        value=8*(1-area)+.3*mismatch+.3*tiny
+        if value<score: best,score=candidate,value
     for attempt in range(min(attempts,max(16,8192//len(tiles)))):
         if cancel is not None and cancel.is_set(): return {}
         ordered=list(tiles)
@@ -54,11 +111,10 @@ def generate(project,cancel=None,attempts=128):
         if node.aspect>=target: w,h=1,target/node.aspect
         else: w,h=node.aspect/target,1
         candidate={}; rectangles(node,(1-w)/2,(1-h)/2,w,h,candidate)
-        area=w*h
-        mismatch=sum(math.log(max(1e-12,r[2]*r[3]/area)/desired[k])**2 for k,r in candidate.items())/len(tiles)
-        tiny=sum(r[2]*r[3]<.25/len(tiles) for r in candidate.values())/len(tiles)
-        value=8*(1-area)+.3*mismatch+.3*tiny
-        if value<score: best,score=candidate,value
+        consider(candidate)
+    if limited:
+        for candidate in bounded_candidates(tiles,desired,target,project.seed,cancel): consider(candidate)
+    if cancel is not None and cancel.is_set(): return {}
     return best
 
 def pixel_rect(rect,width,height):

@@ -44,6 +44,9 @@ class CollageProject:
     audio_mode: str='silence'
     audio_source: str=''
     music: str=''
+    limit_tile_sizes: bool=True
+    min_tile_percent: float=50
+    max_tile_percent: float=200
 
     def included(self): return [t for t in self.tiles if not t.item.excluded]
 
@@ -64,12 +67,16 @@ class CollageProject:
     def load(cls,path):
         data=json.loads(Path(path).read_text(encoding='utf-8'))
         if data.pop('type',None)!='rapid-collage' or data.pop('version',None)!=1: raise ValueError('Unsupported collage project')
+        # Existing saved compositions retain their original behavior until limits are enabled.
+        data.setdefault('limit_tile_sizes',False)
         data['tiles']=[Tile(item=Item(**v.pop('item')),**v) for v in data['tiles']]
         p=cls(**data)
         if any(not isinstance(v,int) or not 2<=v<=8192 for v in (p.width,p.height)): raise ValueError('Canvas dimensions must be 2–8192')
         if p.fps not in (24,25,30,60) or not 0<p.custom_duration<=86400: raise ValueError('Invalid output timing')
         if p.duration_mode not in ('shortest','longest','custom') or p.audio_mode not in ('silence','music','clip'): raise ValueError('Invalid mode')
         if len({t.item.id for t in p.tiles})!=len(p.tiles): raise ValueError('Duplicate media IDs')
+        if not isinstance(p.limit_tile_sizes,bool) or not (math.isfinite(p.min_tile_percent) and math.isfinite(p.max_tile_percent) and 10<=p.min_tile_percent<=100<=p.max_tile_percent<=1000):
+            raise ValueError('Tile size limits must contain the average: minimum 10–100%, maximum 100–1000%')
         for t in p.tiles:
             if not all(math.isfinite(v) for v in (t.weight,t.pan_x,t.pan_y,t.zoom)) or not .1<=t.weight<=10 or not 1<=t.zoom<=8 or t.end_mode not in ('loop','hold'):
                 raise ValueError('Invalid tile settings')

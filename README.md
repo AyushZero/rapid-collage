@@ -10,6 +10,10 @@ A standalone offline Windows photo/video mosaic maker. Import selected files, a 
 
 ## Compose
 
+**Tile size range:** enable **Limit tile size variation**, then set **Smallest tile** and **Biggest tile**. These are percentages of the average included tile **area**, not width/height or a percentage of the whole canvas. Try **80% / 120%** for balanced sizes, or **100% / 100%** for equal areas. New projects start at **50% / 200%**. The current measured range appears below the controls. Larger/smaller adjustments still express your priorities, but stay inside the enabled bounds. Excluded items are not counted.
+
+The layout first tries proportional mosaics within those bounds, then considers proportional row/column packings if needed. Tighter limits can leave more background gaps. Images retain their proportions; this does not silently enable cropping. Limits apply to normalized tile areas before final pixel rounding, so exported pixel areas can differ slightly. Settings support undo/redo, autosave and named projects. Existing older projects keep their stored layouts and load with limits off until you enable them. Disable the checkbox for the previous unrestricted layout behavior.
+
 - Choose 9:16, 16:9, 1:1, 4:5, 3:2, A4 portrait/landscape, or custom pixel dimensions (2–8192). A4 presets are 2480×3508 and 3508×2480 pixels; no print-service integration is included.
 - The bounded seeded layout search partitions horizontally and vertically, ranks canvas coverage, requested relative sizes and tiny-tile avoidance, and scales each source proportionally. Portrait stays portrait, landscape stays landscape. **No new crop is automatic.** Unfillable area shows the background.
 - Ctrl-click tiles or use extended selection in the bottom strip. Make selected larger/smaller changes relative area and regenerates the arrangement. Excluded items remain in the strip. Drag the strip to reorder; Regenerate layout changes the seed.
