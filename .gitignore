@@ -1,0 +1,15 @@
+.venv/
+.state/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.json.tmp
+*.rapid.json
+*.beat.json
+*.collage.json
+*.sqlite*
+.env*
+tools/*.exe
+tools/*.zip
+sample-media/
+sample-output/

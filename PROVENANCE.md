@@ -1,0 +1,1 @@
+Shared media, geometry, workers and UI helpers originate from AyushZero/ batch-editing-streamlining-application (Rapid Batch). They are internal source copies, maintained independently; no sibling repository is required. Application code is MIT licensed. FFmpeg and Python dependencies retain their own licenses. No media files or FFmpeg binaries are distributed in Git.
