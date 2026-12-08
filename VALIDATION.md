@@ -1,5 +1,13 @@
 # Validation — 8 December 2026
 
+## New-workspace follow-up — 8 December 2026
+
+Full regression suite after this change: **16 passed**.
+
+Added prominent New project / New scan / New catalog controls and Ctrl+N. Unnamed JSON workspaces are checkpointed under `.state/projects/` before resetting; named projects retain their existing file. The reset waits for successful persistence. Classifier commits pending tags to the old SQLite catalog, then clears the active filters and preview for the new catalog. Source media stays unchanged.
+
+Regression tests cover preserving old content, clearing the current workspace, blank recovery state, importing fresh media without mixing old items, and classifier tag/filter isolation. Rapid Batch additionally verifies that a failed checkpoint leaves the current project intact. Collage's import callbacks are isolated by project generation, and its controls fit a 1366×640 window with the new action visible.
+
 ## Functional and compatibility checks
 
 15 tests passed. Coverage includes selected/Rapid-project import, persistence, deterministic non-overlapping proportional layouts, mixed orientations, relative enlargement, exclusion, background gaps and alpha output, undo and short-window layout. Actual FFmpeg exports verify 10s/5s shortest=5s and longest=10s, trimmed-range looping, custom duration, hold behavior, silence/selected-clip/music audio, cancellation and source collision rejection. A rotation/zoom/pan test compares the still preview render against a decoded final MP4 frame. The combined preview is rendered and played through native Qt in a fresh process. A separate cache test verifies unchanged-preview reuse and edit invalidation.

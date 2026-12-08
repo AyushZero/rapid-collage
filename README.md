@@ -1,5 +1,11 @@
 # Rapid Collage
 
+## Start fresh
+
+Use **New project** (or **Ctrl+N**) to start an empty workspace. New media belongs only to that new workspace. Adding files/folders appends to the current workspace; it does not implicitly reset it.
+
+Before resetting, named work is saved to its existing project file. Unnamed work is saved as a uniquely named file under **`.state/projects/`**; the status bar shows its full path. Use Open to return to it. The app waits for that save to succeed; a save error leaves the current work open. Sources are never moved or deleted. Active exports/scans/removal operations must finish or be cancelled first.
+
 A standalone offline Windows photo/video mosaic maker. Import selected files, a folder, or an existing Rapid Batch project and compose an irregular rectangular collage with simultaneous video tiles.
 
 ## Compose

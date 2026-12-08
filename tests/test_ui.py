@@ -5,6 +5,19 @@ from PySide6.QtCore import QPoint
 from rapid_collage.app import CollageWindow,STYLE
 from rapid_collage.project import import_media
 
+def test_new_project_starts_empty_and_preserves_previous(tmp_path):
+    from rapid_collage.project import CollageProject
+    app=QApplication.instance(); path=tmp_path/'old.jpg'; Image.new('RGB',(200,100),'red').save(path)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.collage.json'; w.append_tiles(import_media([path])); w.resize(1366,640); w.show()
+    try:
+        wait(app,lambda:bool(w.project.layout)); w.new_project(); wait(app,lambda:not w.project.tiles)
+        assert w.width()<=1366 and w.strip.mapTo(w,QPoint(0,w.strip.height())).y()<w.height()
+        assert w.path is None and not w.selection and not w.history and w.strip.count()==0
+        assert len(CollageProject.load(w.last_project_backup).tiles)==1
+        w.save_pool.waitForDone(); assert not CollageProject.load(w.recovery).tiles
+        new=tmp_path/'new.jpg'; Image.new('RGB',(100,200),'blue').save(new); w.append_tiles(import_media([new])); assert len(w.project.tiles)==1
+    finally: w.close()
+
 def wait(app,condition):
     end=time.monotonic()+10
     while time.monotonic()<end:

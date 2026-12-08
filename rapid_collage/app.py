@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from .ui_common import STYLE,button,number
+from .project_switch import preserve_and_reset,shortcut
 from .project import CollageProject,PRESETS,import_media,import_rapid
 from .model import PHOTOS,VIDEOS,discover
 from .layout import generate
@@ -88,8 +89,10 @@ class CollageWindow(QMainWindow):
     def build_ui(self):
         center=QWidget(); self.setCentralWidget(center); root=QVBoxLayout(center)
         top=QHBoxLayout(); title=QLabel('RAPID COLLAGE'); title.setObjectName('title'); top.addWidget(title)
-        for text,fn in [('Add files',self.add_files),('Import folder',self.import_folder),('Import Rapid project',self.add_rapid),('Open',self.open_dialog),('Save',self.save_as)]: top.addWidget(button(text,fn))
-        top.addStretch(); top.addWidget(button('Export image',self.export_image,True)); root.addLayout(top); self.topbar=top
+        shortcut(self,self.new_project)
+        for text,fn in [('New project',self.new_project),('Add files',self.add_files),('Add folder',self.import_folder),('Import Rapid project',self.add_rapid),('Open',self.open_dialog),('Save',self.save_as)]: top.addWidget(button(text,fn))
+        top.addStretch(); root.addLayout(top)
+        self.topbar=QHBoxLayout(); self.topbar.addStretch(); self.topbar.addWidget(button('Export image',self.export_image,True)); root.addLayout(self.topbar)
         middle=QHBoxLayout(); self.canvas=CollageCanvas(); self.viewer=QStackedWidget(); self.viewer.addWidget(self.canvas); middle.addWidget(self.viewer,1)
         self.video_widget=QVideoWidget(); self.viewer.addWidget(self.video_widget)
         self.player=QMediaPlayer(self); self.audio=QAudioOutput(self); self.player.setAudioOutput(self.audio); self.player.setVideoOutput(self.video_widget)
@@ -259,7 +262,16 @@ class CollageWindow(QMainWindow):
             self.background(lambda:import_media([i.path for i in discover(folder)],existing),lambda tiles:self.append_tiles(tiles) if epoch==self.epoch else None)
     def add_rapid(self):
         path,_=QFileDialog.getOpenFileName(self,'Import Rapid Batch project','','Rapid projects (*.json)')
-        if path: self.background(lambda:import_rapid(path),self.append_tiles)
+        epoch=self.epoch
+        if path: self.background(lambda:import_rapid(path),lambda tiles:self.append_tiles(tiles) if epoch==self.epoch else None)
+    def new_project(self):
+        if self.render_cancel:
+            self.statusBar().showMessage('Finish or cancel rendering before starting a new project.',10000); return
+        def reset():
+            self.epoch+=1; self.edit_layout(); self.player.setSource(QUrl()); self.project=CollageProject(); self.path=None
+            self.selection=set(); self.history=[]; self.future=[]; self.gesture=None; self.icons.clear(); self.pending.clear()
+            self.canvas.image=None; self.refresh(False); self.save()
+        preserve_and_reset(self,self.project,self.path,self.recovery,bool(self.project.tiles),'.collage.json',reset,self.error)
     def save(self):
         self.save_timer.stop(); snapshot=copy.deepcopy(self.project); paths=[self.recovery]+([Path(self.path)] if self.path else [])
         self.background(lambda:[snapshot.save(p) for p in paths],lambda _:None,self.save_pool,error=lambda e:self.statusBar().showMessage('SAVE FAILED: '+e))
