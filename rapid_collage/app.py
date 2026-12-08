@@ -2,12 +2,20 @@ import copy
 import io
 import sys
 import threading
+import json
+import hashlib
+import tempfile
+import uuid
+import os
+from dataclasses import asdict
 from pathlib import Path
 from PySide6.QtCore import Qt,QTimer,QThreadPool,QRectF,QSize,Signal,QEvent,QUrl
 from PySide6.QtGui import QPainter,QPen,QColor,QImage,QPixmap,QIcon
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
     QLabel,QFileDialog,QMessageBox,QComboBox,QCheckBox,QScrollArea,QSpinBox,QDoubleSpinBox,QLineEdit,
-    QColorDialog,QListWidgetItem,QAbstractItemView,QAbstractSpinBox,QDialog,QDialogButtonBox,QSizePolicy)
+    QColorDialog,QListWidgetItem,QAbstractItemView,QAbstractSpinBox,QDialog,QDialogButtonBox,QSizePolicy,QProgressBar,QStackedWidget,QSlider)
+from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
+from PySide6.QtMultimediaWidgets import QVideoWidget
 from .ui_common import STYLE,button,number
 from .project import CollageProject,PRESETS,import_media,import_rapid
 from .model import PHOTOS,VIDEOS,discover
@@ -16,6 +24,8 @@ from .render import render
 from .workers import Task,qimage
 from .media import read_photo,video_frame
 from .widgets import Filmstrip
+from .video_export import CollageExporter
+from .export import Cancelled
 
 class CollageCanvas(QWidget):
     selected=Signal(str,bool)
@@ -68,6 +78,7 @@ class CollageWindow(QMainWindow):
         self.pool=QThreadPool(self); self.pool.setMaxThreadCount(2); self.preview_pool=QThreadPool(self); self.preview_pool.setMaxThreadCount(1)
         self.save_pool=QThreadPool(self); self.save_pool.setMaxThreadCount(1); self.icons={}; self.pending=set(); self.epoch=0
         self.save_timer=QTimer(self); self.save_timer.setSingleShot(True); self.save_timer.setInterval(400); self.save_timer.timeout.connect(self.save)
+        self.render_cancel=None; self.closing=False; self.preview_directory=tempfile.TemporaryDirectory(prefix='rapid-collage-preview-')
         self.build_ui(); self.refresh(False)
         self.thumb_timer=QTimer(self); self.thumb_timer.setInterval(150); self.thumb_timer.timeout.connect(self.thumbnails); self.thumb_timer.start()
         QApplication.instance().installEventFilter(self)
@@ -79,7 +90,10 @@ class CollageWindow(QMainWindow):
         top=QHBoxLayout(); title=QLabel('RAPID COLLAGE'); title.setObjectName('title'); top.addWidget(title)
         for text,fn in [('Add files',self.add_files),('Import folder',self.import_folder),('Import Rapid project',self.add_rapid),('Open',self.open_dialog),('Save',self.save_as)]: top.addWidget(button(text,fn))
         top.addStretch(); top.addWidget(button('Export image',self.export_image,True)); root.addLayout(top); self.topbar=top
-        middle=QHBoxLayout(); self.canvas=CollageCanvas(); middle.addWidget(self.canvas,1)
+        middle=QHBoxLayout(); self.canvas=CollageCanvas(); self.viewer=QStackedWidget(); self.viewer.addWidget(self.canvas); middle.addWidget(self.viewer,1)
+        self.video_widget=QVideoWidget(); self.viewer.addWidget(self.video_widget)
+        self.player=QMediaPlayer(self); self.audio=QAudioOutput(self); self.player.setAudioOutput(self.audio); self.player.setVideoOutput(self.video_widget)
+        self.player.errorOccurred.connect(lambda _,message:self.statusBar().showMessage(message,15000))
         self.canvas.selected.connect(self.select); self.canvas.begin.connect(self.begin_gesture); self.canvas.pan.connect(self.pan); self.canvas.end.connect(self.end_gesture)
         sidebar=QWidget(); form=QFormLayout(sidebar)
         self.preset=QComboBox(); self.preset.addItems([*PRESETS,'Custom']); self.preset.currentTextChanged.connect(self.preset_changed); form.addRow('Canvas',self.preset)
@@ -100,11 +114,31 @@ class CollageWindow(QMainWindow):
         help_label=QLabel('Ctrl-click to select multiple tiles.\nDrag a cropped tile to reposition.\nUse the filmstrip to exclude or reorder.\n\nNo automatic cropping. Remaining space uses the selected background.')
         help_label.setWordWrap(True); form.addRow(help_label)
         self.form=form
+        form.addRow(QLabel('VIDEO COMPOSITION'))
+        self.duration_mode=QComboBox(); self.duration_mode.addItems(['shortest','longest','custom']); self.duration_mode.currentTextChanged.connect(lambda v:self.change(lambda:setattr(self.project,'duration_mode',v),False)); form.addRow('Duration',self.duration_mode)
+        self.custom_duration=number(.04,86400,.1,3); self.custom_duration.valueChanged.connect(lambda v:self.change(lambda:setattr(self.project,'custom_duration',v),False)); form.addRow('Custom seconds',self.custom_duration)
+        self.source_in=number(0,86400,.01,3); self.source_out=number(0,86400,.01,3)
+        self.source_in.valueChanged.connect(self.trim_changed); self.source_out.valueChanged.connect(self.trim_changed)
+        form.addRow('Selected video in',self.source_in); form.addRow('Selected video out',self.source_out)
+        self.end_mode=QComboBox(); self.end_mode.addItems(['loop','hold']); self.end_mode.currentTextChanged.connect(lambda v:self.tiles_change(lambda t:setattr(t,'end_mode',v),False)); form.addRow('Short clip ending',self.end_mode)
+        self.audio_mode=QComboBox(); self.audio_mode.addItems(['silence','music','clip']); self.audio_mode.currentTextChanged.connect(lambda v:self.change(lambda:setattr(self.project,'audio_mode',v),False)); form.addRow('Soundtrack',self.audio_mode)
+        self.audio_source=QComboBox(); self.audio_source.currentIndexChanged.connect(lambda:self.change(lambda:setattr(self.project,'audio_source',self.audio_source.currentData() or ''),False)); form.addRow('Clip audio',self.audio_source)
+        form.addRow(button('Choose music',self.choose_music))
+        self.fps=QComboBox(); self.fps.addItems(['24','25','30','60']); self.fps.currentTextChanged.connect(lambda v:self.change(lambda:setattr(self.project,'fps',int(v)),False)); form.addRow('FPS',self.fps)
+        self.topbar.addWidget(button('Play video preview',self.video_preview)); self.topbar.addWidget(button('Edit layout',self.edit_layout)); self.topbar.addWidget(button('Export MP4',self.export_video))
         scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(sidebar); scroll.setFixedWidth(300); middle.addWidget(scroll)
         root.addLayout(middle,1)
         self.strip=Filmstrip(); self.strip.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection); self.strip.setIconSize(QSize(96,68))
         self.strip.itemSelectionChanged.connect(self.strip_selected); self.strip.reordered.connect(self.reordered); root.addWidget(self.strip)
-        self.status=QLabel(); root.addWidget(self.status); self.root_layout=root
+        self.video_controls=QWidget(); vr=QHBoxLayout(self.video_controls)
+        vr.addWidget(button('Play / pause',lambda:self.player.pause() if self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState else self.player.play()))
+        self.seekbar=QSlider(Qt.Orientation.Horizontal); self.seekbar.setRange(0,1000); self.seekbar.sliderMoved.connect(lambda v:self.player.setPosition(round(v/1000*self.player.duration()))); vr.addWidget(self.seekbar,1)
+        self.player.positionChanged.connect(lambda p:self.seekbar.setValue(round(p/max(1,self.player.duration())*1000)) if not self.seekbar.isSliderDown() else None)
+        root.addWidget(self.video_controls); self.video_controls.hide()
+        footer=QHBoxLayout(); self.status=QLabel(); self.status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred); footer.addWidget(self.status,1)
+        self.progress=QProgressBar(); self.progress.setMaximumWidth(230); footer.addWidget(self.progress); self.progress.hide()
+        self.cancel_button=button('Cancel render',lambda:self.render_cancel.set() if self.render_cancel else None); footer.addWidget(self.cancel_button); self.cancel_button.hide()
+        root.addLayout(footer); self.root_layout=root
 
     def background(self,fn,done,pool=None,error=None):
         task=Task(fn); self.jobs.add(task); task.signals.result.connect(done); task.signals.error.connect(error or self.error)
@@ -114,6 +148,7 @@ class CollageWindow(QMainWindow):
         if self.syncing: return
         before=copy.deepcopy(self.project); fn()
         if self.project!=before:
+            self.edit_layout()
             self.history.append(before); self.history=self.history[-60:]; self.future=[]; self.refresh(layout); self.save_timer.start()
     def tiles_change(self,fn,layout=True):
         self.change(lambda:[fn(t) for t in self.project.tiles if t.item.id in self.selection],layout)
@@ -145,6 +180,14 @@ class CollageWindow(QMainWindow):
         self.preset.setCurrentText(next((key for key,value in PRESETS.items() if value==(p.width,p.height)),'Custom'))
         self.transparent.setChecked(p.transparent)
         self.exclude.setChecked(bool(tile and tile.item.excluded)); self.crop.setChecked(bool(tile and tile.crop)); self.zoom.setValue(tile.zoom if tile else 1)
+        self.duration_mode.setCurrentText(p.duration_mode); self.custom_duration.setValue(p.custom_duration); self.audio_mode.setCurrentText(p.audio_mode); self.fps.setCurrentText(str(p.fps))
+        self.source_in.setValue(tile.item.trim_start if tile else 0); self.source_out.setValue((tile.item.trim_end if tile.item.trim_end is not None else tile.item.duration) if tile else 0)
+        for control in (self.source_in,self.source_out,self.end_mode): control.setEnabled(bool(tile and not tile.item.is_photo))
+        if tile: self.end_mode.setCurrentText(tile.end_mode)
+        self.audio_source.clear()
+        for t in p.included():
+            if not t.item.is_photo: self.audio_source.addItem(Path(t.item.path).name,t.item.id)
+        self.audio_source.setCurrentIndex(self.audio_source.findData(p.audio_source))
         self.canvas.selection=set(self.selection); self.canvas.update(); self.syncing=False
     def refresh(self,layout=True):
         self.canvas.project=self.project
@@ -248,17 +291,70 @@ class CollageWindow(QMainWindow):
         for n in range(self.strip.count()):
             if self.strip.item(n).data(Qt.ItemDataRole.UserRole)==key: self.strip.item(n).setIcon(self.icons[key])
     def export_image(self):
+        if self.render_cancel: return
         if not self.project.included(): return
         path,kind=QFileDialog.getSaveFileName(self,'Export collage','collage.png','PNG (*.png);;JPEG (*.jpg)',options=QFileDialog.Option.DontConfirmOverwrite)
         if not path: return
+        if not Path(path).suffix: path+='.jpg' if kind.startswith('JPEG') else '.png'
         if Path(path).exists(): self.error('Choose a new output filename.'); return
         snapshot=copy.deepcopy(self.project)
-        def export():
+        def export(cancel,progress):
             if not snapshot.layout: snapshot.layout=generate(snapshot)
-            image=render(snapshot)
-            image.save(path) if path.lower().endswith('.png') else image.convert('RGB').save(path,format='JPEG',quality=95)
+            image=render(snapshot,cancel=cancel)
+            if cancel.is_set(): raise Cancelled()
+            target=Path(path).resolve(); temp=target.with_name('.rapid-'+uuid.uuid4().hex+target.suffix)
+            try:
+                if target.suffix.lower()=='.png': image.save(temp,format='PNG')
+                else: image.convert('RGB').save(temp,format='JPEG',quality=95)
+                if cancel.is_set(): raise Cancelled()
+                os.rename(temp,target)
+            finally: temp.unlink(missing_ok=True)
             return path
-        self.background(export,lambda p:self.statusBar().showMessage('Export complete: '+p,20000))
+        self.start_render(export,lambda p:self.statusBar().showMessage('Export complete: '+p,20000),'Rendering image…')
+    def trim_changed(self):
+        if self.syncing: return
+        tile=self.selected_tile()
+        if tile and not tile.item.is_photo: self.change(lambda:tile.item.set_trim(self.source_in.value(),self.source_out.value()),False)
+    def choose_music(self):
+        path,_=QFileDialog.getOpenFileName(self,'Music','','Audio (*.mp3 *.wav *.m4a *.flac *.ogg);;All files (*)')
+        if path: self.change(lambda:setattr(self.project,'music',path),False)
+    def start_render(self,fn,done,label):
+        if self.render_cancel: return
+        self.render_cancel=threading.Event(); cancel=self.render_cancel; self.progress.setRange(0,0); self.progress.show(); self.cancel_button.show(); self.statusBar().showMessage(label)
+        task=Task(lambda:None)
+        def work():
+            try: return True,fn(cancel,task.signals.progress.emit)
+            except Cancelled: return False,None
+        def finished(result):
+            self.render_cancel=None
+            if self.closing: return
+            self.progress.hide(); self.cancel_button.hide()
+            if result[0]: done(result[1])
+            else: self.statusBar().showMessage('Render cancelled',10000)
+        def failed(error): finished((False,None)); self.error(error) if not self.closing else None
+        task.fn=work; self.jobs.add(task); task.signals.result.connect(finished); task.signals.error.connect(failed)
+        task.signals.progress.connect(self.render_progress); task.signals.done.connect(lambda:self.jobs.discard(task)); self.pool.start(task)
+    def render_progress(self,n,total,name,eta):
+        self.progress.setRange(0,total); self.progress.setValue(n); self.statusBar().showMessage(f'{n}/{total} • {name} • ~{eta:.0f}s remaining')
+    def edit_layout(self): self.player.pause(); self.viewer.setCurrentWidget(self.canvas); self.video_controls.hide()
+    def signature(self): return hashlib.sha256(json.dumps(asdict(self.project),sort_keys=True).encode()).hexdigest()
+    def video_preview(self):
+        if self.render_cancel or not self.project.included(): return
+        signature=self.signature(); target=Path(self.preview_directory.name)/(signature+'.mp4')
+        def play(path):
+            if signature!=self.signature(): self.statusBar().showMessage('Layout changed; request a new preview.',10000); return
+            self.viewer.setCurrentWidget(self.video_widget); self.video_controls.show(); self.player.setSource(QUrl.fromLocalFile(str(path))); self.player.play()
+        if target.exists(): play(target); return
+        snapshot=copy.deepcopy(self.project); scale=min(1,720/snapshot.width,540/snapshot.height)
+        width=max(2,round(snapshot.width*scale/2)*2); height=max(2,round(snapshot.height*scale/2)*2)
+        self.start_render(lambda cancel,progress:CollageExporter(snapshot,cancel,progress).render_video(target,width,height),play,'Building synchronized preview…')
+    def export_video(self):
+        if self.render_cancel or not self.project.included(): return
+        path,_=QFileDialog.getSaveFileName(self,'Export video collage','collage.mp4','MP4 (*.mp4)',options=QFileDialog.Option.DontConfirmOverwrite)
+        if not path: return
+        if not path.lower().endswith('.mp4'): path+='.mp4'
+        snapshot=copy.deepcopy(self.project)
+        self.start_render(lambda cancel,progress:CollageExporter(snapshot,cancel,progress).render_video(path),lambda p:self.statusBar().showMessage('Export complete: '+p,20000),'Exporting video collage…')
     def undo(self,redo=False):
         source,dest=(self.future,self.history) if redo else (self.history,self.future)
         if source: dest.append(copy.deepcopy(self.project)); self.project=source.pop(); self.refresh(False); self.save_timer.start()
@@ -271,10 +367,13 @@ class CollageWindow(QMainWindow):
         if event.key()==Qt.Key.Key_X: self.tiles_change(lambda t:setattr(t.item,'excluded',not t.item.excluded)); return True
         return super().eventFilter(watched,event)
     def closeEvent(self,event):
+        self.closing=True; self.player.stop(); self.player.setSource(QUrl())
+        if self.render_cancel: self.render_cancel.set()
         self.thumb_timer.stop(); self.save()
         if self.preview_cancel: self.preview_cancel.set()
         self.preview_pool.clear(); self.preview_pool.waitForDone(); self.pool.clear(); self.pool.waitForDone(); self.save_pool.waitForDone()
         QApplication.instance().removeEventFilter(self); event.accept()
+        self.preview_directory.cleanup()
 
 def main():
     app=QApplication(sys.argv); app.setApplicationName('RapidCollage'); app.setStyle('Fusion'); app.setStyleSheet(STYLE)

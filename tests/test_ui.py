@@ -29,3 +29,23 @@ def test_selection_exclusion_resize_and_small_window(tmp_path):
         w.undo(); assert not w.project.tiles[0].item.excluded
         assert w.strip.mapTo(w,QPoint(0,w.strip.height())).y()<=w.height()
     finally: w.close()
+
+
+def test_proxy_cache_and_edit_invalidation(tmp_path,monkeypatch):
+    from rapid_collage.video_export import CollageExporter
+    app=QApplication.instance() or QApplication([])
+    path=tmp_path/'still.png'; Image.new('RGB',(160,90),'blue').save(path)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.json'; w.append_tiles(import_media([path])); w.show()
+    calls=[]
+    def fake_render(self,target,*args):
+        calls.append(target); target.write_bytes(b'proxy-placeholder'); return str(target)
+    monkeypatch.setattr(CollageExporter,'render_video',fake_render)
+    try:
+        wait(app,lambda:w.canvas.image is not None and bool(w.project.layout))
+        w.video_preview(); wait(app,lambda:w.render_cancel is None)
+        w.video_preview(); assert len(calls)==1
+        w.change(lambda:setattr(w.project,'background','#ffffff'),False)
+        wait(app,lambda:w.preview_cancel is None or w.canvas.image is not None)
+        w.video_preview(); wait(app,lambda:w.render_cancel is None)
+        assert len(calls)==2 and calls[0]!=calls[1]
+    finally: w.close()
