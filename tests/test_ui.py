@@ -31,6 +31,22 @@ def test_selection_exclusion_resize_and_small_window(tmp_path):
     finally: w.close()
 
 
+def test_actual_combined_preview_playback(tmp_path):
+    from rapid_collage.media import binary,run
+    app=QApplication.instance() or QApplication([])
+    video=tmp_path/'motion.mp4'; photo=tmp_path/'photo.png'
+    run([binary('ffmpeg'),'-v','error','-f','lavfi','-i','testsrc2=size=96x64:rate=30:duration=2','-c:v','libx264',str(video)])
+    Image.new('RGB',(64,96),'orange').save(photo)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.json'
+    w.append_tiles(import_media([photo,video])); w.show()
+    try:
+        wait(app,lambda:len(w.project.layout)==2 and w.canvas.image is not None)
+        w.video_preview(); wait(app,lambda:w.render_cancel is None and w.player.position()>100)
+        assert w.viewer.currentWidget() is w.video_widget
+        w.edit_layout(); assert w.viewer.currentWidget() is w.canvas
+    finally: w.close()
+
+
 def test_proxy_cache_and_edit_invalidation(tmp_path,monkeypatch):
     from rapid_collage.video_export import CollageExporter
     app=QApplication.instance() or QApplication([])

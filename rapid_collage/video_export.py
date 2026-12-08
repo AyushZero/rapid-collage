@@ -73,6 +73,6 @@ class CollageExporter(Exporter):
             else: args+=['-map',f'{audio_index}:a:0','-af','aresample=48000:async=1:first_pts=0,apad','-c:a','aac']
             result=root/'finished.mp4'
             args+=['-t',str(duration),'-r',str(p.fps),'-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(result)]
-            self.command(args); self.check(); os.replace(result,target)
+            self.command(args); self.check(); os.rename(result,target)
             self.notify(len(tiles)+1,len(tiles)+1,target.name)
         return str(target)

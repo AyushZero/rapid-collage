@@ -42,3 +42,25 @@ def test_hold_and_music(media,tmp_path):
     media.audio_mode='music'; media.music=media.tiles[1].item.path
     out=tmp_path/'held.mp4'; CollageExporter(media,threading.Event()).render_video(out)
     assert probe(str(out))[3] and abs(probe(str(out))[2]-2)<.08
+
+
+def test_cancellation_and_source_collision(media,tmp_path):
+    from rapid_collage.export import Cancelled
+    source=Path(media.tiles[0].item.path); before=source.read_bytes()
+    with pytest.raises(ValueError): CollageExporter(media,threading.Event()).render_video(source)
+    assert source.read_bytes()==before
+    cancel=threading.Event(); cancel.set(); target=tmp_path/'cancelled.mp4'
+    with pytest.raises(Cancelled): CollageExporter(media,cancel).render_video(target)
+    assert not target.exists()
+
+
+def test_still_preview_and_encoded_crop_geometry_agree(media,tmp_path):
+    from PIL import ImageChops,ImageStat
+    from rapid_collage.render import render
+    media.duration_mode='custom'; media.custom_duration=.3
+    media.tiles[0].item.rotation=90; media.tiles[0].crop=True
+    media.tiles[0].zoom=1.4; media.tiles[0].pan_x=.15
+    expected=render(media,time=0).convert('RGB')
+    out=tmp_path/'geometry.mp4'; CollageExporter(media,threading.Event()).render_video(out)
+    actual=video_frame(str(out),0,160)
+    assert sum(ImageStat.Stat(ImageChops.difference(expected,actual)).mean)/3<12
