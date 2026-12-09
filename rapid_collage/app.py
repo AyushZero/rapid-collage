@@ -49,7 +49,7 @@ class CollageCanvas(QWidget):
         if self.image is not None:
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform); p.drawImage(c,self.image)
         else:
-            p.setPen(QColor('#aab7ca')); p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,'Import images or videos to build a collage')
+            p.setPen(QColor('#aab7ca')); p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,'Add media, adjust settings, then click Generate preview')
         if self.project:
             p.setPen(QPen(QColor('#70bcff'),2))
             for identity in self.selection:
@@ -92,13 +92,19 @@ class CollageWindow(QMainWindow):
         shortcut(self,self.new_project)
         for text,fn in [('New project',self.new_project),('Add files',self.add_files),('Add folder',self.import_folder),('Import Rapid project',self.add_rapid),('Open',self.open_dialog),('Save',self.save_as)]: top.addWidget(button(text,fn))
         top.addStretch(); root.addLayout(top)
-        self.topbar=QHBoxLayout(); self.topbar.addStretch(); self.topbar.addWidget(button('Export image',self.export_image,True)); root.addLayout(self.topbar)
+        self.topbar=QHBoxLayout(); self.generate_button=button('Generate preview',lambda:self.request_preview(False),True); self.topbar.addWidget(self.generate_button)
+        self.preview_status=QLabel(); self.preview_status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred); self.topbar.addWidget(self.preview_status,1)
+        self.preview_progress=QProgressBar(); self.preview_progress.setRange(0,0); self.preview_progress.setMaximumWidth(120); self.preview_progress.hide(); self.topbar.addWidget(self.preview_progress)
+        self.topbar.addStretch(); self.topbar.addWidget(button('Export image',self.export_image,True)); root.addLayout(self.topbar)
         middle=QHBoxLayout(); self.canvas=CollageCanvas(); self.viewer=QStackedWidget(); self.viewer.addWidget(self.canvas); middle.addWidget(self.viewer,1)
         self.video_widget=QVideoWidget(); self.viewer.addWidget(self.video_widget)
         self.player=QMediaPlayer(self); self.audio=QAudioOutput(self); self.player.setAudioOutput(self.audio); self.player.setVideoOutput(self.video_widget)
         self.player.errorOccurred.connect(lambda _,message:self.statusBar().showMessage(message,15000))
         self.canvas.selected.connect(self.select); self.canvas.begin.connect(self.begin_gesture); self.canvas.pan.connect(self.pan); self.canvas.end.connect(self.end_gesture)
         sidebar=QWidget(); form=QFormLayout(sidebar)
+        rotation_row=QHBoxLayout()
+        self.rotate_left=button('↶ Anticlockwise',lambda:self.rotate_selected(-90)); self.rotate_right=button('↷ Clockwise',lambda:self.rotate_selected(90))
+        rotation_row.addWidget(self.rotate_left); rotation_row.addWidget(self.rotate_right); form.addRow(rotation_row)
         self.preset=QComboBox(); self.preset.addItems([*PRESETS,'Custom']); self.preset.currentTextChanged.connect(self.preset_changed); form.addRow('Canvas',self.preset)
         self.width_box=QSpinBox(); self.height_box=QSpinBox()
         for box in (self.width_box,self.height_box): box.setRange(2,8192); box.setKeyboardTracking(False); box.valueChanged.connect(self.size_changed)
@@ -112,7 +118,8 @@ class CollageWindow(QMainWindow):
         form.addRow('Smallest tile',self.min_size); form.addRow('Biggest tile',self.max_size)
         size_help=QLabel('100% = average tile area. Try 80%–120% for similar sizes. Tighter limits may leave more background.'); size_help.setWordWrap(True); form.addRow(size_help)
         self.size_range=QLabel(); self.size_range.setWordWrap(True); form.addRow(self.size_range)
-        form.addRow(button('Regenerate layout',self.regenerate))
+        form.addRow(button('Shuffle layout on next generation',self.regenerate))
+
         form.addRow(button('Make selected larger',lambda:self.resize_selected(1.4)))
         form.addRow(button('Make selected smaller',lambda:self.resize_selected(1/1.4)))
         self.exclude=QCheckBox('Exclude selected'); self.exclude.toggled.connect(lambda value:self.tiles_change(lambda t:setattr(t.item,'excluded',value))); form.addRow(self.exclude)
@@ -165,6 +172,7 @@ class CollageWindow(QMainWindow):
     def tiles_change(self,fn,layout=True):
         self.change(lambda:[fn(t) for t in self.project.tiles if t.item.id in self.selection],layout)
     def resize_selected(self,factor): self.tiles_change(lambda t:setattr(t,'weight',max(.1,min(10,t.weight*factor))))
+    def rotate_selected(self,degrees): self.tiles_change(lambda t:setattr(t,'rotation',(t.rotation+degrees)%360))
     def regenerate(self): self.change(lambda:setattr(self.project,'seed',self.project.seed+1))
     def preset_changed(self,text):
         if text in PRESETS:
@@ -188,6 +196,7 @@ class CollageWindow(QMainWindow):
     def selected_tile(self): return next((t for t in self.project.tiles if t.item.id in self.selection),None)
     def refresh_controls(self):
         self.syncing=True; p=self.project; tile=self.selected_tile()
+        self.rotate_left.setEnabled(tile is not None); self.rotate_right.setEnabled(tile is not None)
         self.width_box.setValue(p.width); self.height_box.setValue(p.height)
         self.preset.setCurrentText(next((key for key,value in PRESETS.items() if value==(p.width,p.height)),'Custom'))
         self.transparent.setChecked(p.transparent)
@@ -204,14 +213,27 @@ class CollageWindow(QMainWindow):
         self.audio_source.setCurrentIndex(self.audio_source.findData(p.audio_source))
         self.canvas.selection=set(self.selection); self.canvas.update(); self.syncing=False
     def refresh(self,layout=True):
-        self.canvas.project=self.project
         self.strip.blockSignals(True); self.strip.clear()
         for n,tile in enumerate(self.project.tiles):
             entry=QListWidgetItem(f'{n+1:03d} '+('× ' if tile.item.excluded else '')+Path(tile.item.path).name[:14]); entry.setSizeHint(QSize(116,98)); entry.setData(Qt.ItemDataRole.UserRole,tile.item.id)
             entry.setToolTip(tile.item.path); self.strip.addItem(entry); entry.setSelected(tile.item.id in self.selection)
             if tile.item.id in self.icons: entry.setIcon(self.icons[tile.item.id])
-        self.strip.blockSignals(False); self.refresh_controls(); self.request_preview(layout)
+        self.strip.blockSignals(False); self.refresh_controls(); self.invalidate_preview(layout)
+    def invalidate_preview(self,layout=True):
+        self.generation+=1
+        if self.preview_cancel: self.preview_cancel.set()
+        self.preview_pool.clear(); self.preview_cancel=None
+        if layout: self.project.layout={}
+        self.preview_progress.hide(); self.generate_button.setEnabled(bool(self.project.included()))
+        self.preview_status.setText('Changes pending — generate preview' if self.project.included() else 'Add media to begin')
+        self.size_range.clear()
+        # Keep the previous rendered composition and its hit-test geometry together.
+        self.canvas.update()
+
     def request_preview(self,layout=True):
+        if not self.project.included(): return
+        self.edit_layout()
+        self.generate_button.setEnabled(False); self.preview_progress.show(); self.preview_status.setText('Generating…')
         self.generation+=1; generation=self.generation
         if self.preview_cancel: self.preview_cancel.set()
         self.preview_pool.clear(); cancel=threading.Event(); self.preview_cancel=cancel
@@ -226,17 +248,22 @@ class CollageWindow(QMainWindow):
             return snapshot.layout,qimage(image),errors
         def done(result):
             if result is None or generation!=self.generation: return
-            self.project.layout,image,errors=result; self.canvas.project=self.project; self.canvas.image=image; self.canvas.update()
+            self.preview_cancel=None; self.preview_progress.hide(); self.generate_button.setEnabled(True)
+            self.preview_status.setText('Preview ready' if not result[2] else 'Preview ready with errors')
+            self.project.layout,image,errors=result; self.canvas.project=copy.deepcopy(self.project); self.canvas.image=image; self.canvas.update()
             smallest,biggest=relative_sizes(self.project.layout)
             self.size_range.setText(f'Current range: {smallest:.0f}%–{biggest:.0f}% of average' if self.project.layout else '')
             coverage=sum(r[2]*r[3] for r in self.project.layout.values())*100
             self.status.setText(f'{len(self.project.included())} included / {len(self.project.tiles)} total • {coverage:.1f}% tile coverage • '+(f'{len(errors)} preview errors (see status)' if errors else 'saved automatically'))
             if errors: self.statusBar().showMessage(' | '.join(errors),20000)
             self.save_timer.start()
-        self.background(work,done,self.preview_pool)
+        def failed(message):
+            if generation!=self.generation: return
+            self.preview_cancel=None; self.preview_progress.hide(); self.generate_button.setEnabled(True); self.preview_status.setText('Generation failed — try again'); self.error(message)
+        self.background(work,done,self.preview_pool,error=failed)
     def begin_gesture(self): self.gesture=copy.deepcopy(self.project)
     def pan(self,key,x,y):
-        tile=next(t for t in self.project.tiles if t.item.id==key); tile.pan_x=x; tile.pan_y=y; self.request_preview(False)
+        tile=next(t for t in self.project.tiles if t.item.id==key); tile.pan_x=x; tile.pan_y=y; self.invalidate_preview(False)
     def end_gesture(self):
         if self.gesture and self.gesture!=self.project: self.history.append(self.gesture); self.future=[]; self.save_timer.start()
         self.gesture=None
@@ -285,7 +312,7 @@ class CollageWindow(QMainWindow):
         def reset():
             self.epoch+=1; self.edit_layout(); self.player.setSource(QUrl()); self.project=CollageProject(); self.path=None
             self.selection=set(); self.history=[]; self.future=[]; self.gesture=None; self.icons.clear(); self.pending.clear()
-            self.canvas.image=None; self.refresh(False); self.save()
+            self.canvas.image=None; self.canvas.project=None; self.refresh(False); self.save()
         preserve_and_reset(self,self.project,self.path,self.recovery,bool(self.project.tiles),'.collage.json',reset,self.error)
     def save(self):
         self.save_timer.stop(); snapshot=copy.deepcopy(self.project); paths=[self.recovery]+([Path(self.path)] if self.path else [])
@@ -301,7 +328,8 @@ class CollageWindow(QMainWindow):
     def open_path(self,path,recovery=False):
         try: project=CollageProject.load(path)
         except Exception as exc: self.error(exc); return
-        self.epoch+=1; self.project=project; self.path=None if recovery else path; self.selection=set(); self.history=[]; self.future=[]; self.icons.clear(); self.pending.clear(); self.refresh(False)
+        self.epoch+=1; self.project=project; self.path=None if recovery else path; self.selection=set(); self.history=[]; self.future=[]; self.icons.clear(); self.pending.clear(); self.canvas.image=None; self.canvas.project=None; self.refresh(False)
+        self.request_preview(False)
     def thumbnails(self):
         if len(self.pending)>=2: return
         viewport=self.strip.viewport().rect().adjusted(-150,0,150,0)
@@ -326,7 +354,7 @@ class CollageWindow(QMainWindow):
         if Path(path).exists(): self.error('Choose a new output filename.'); return
         snapshot=copy.deepcopy(self.project)
         def export(cancel,progress):
-            if not snapshot.layout: snapshot.layout=generate(snapshot)
+            if not snapshot.layout: snapshot.layout=generate(snapshot,cancel)
             image=render(snapshot,cancel=cancel)
             if cancel.is_set(): raise Cancelled()
             target=Path(path).resolve(); temp=target.with_name('.rapid-'+uuid.uuid4().hex+target.suffix)

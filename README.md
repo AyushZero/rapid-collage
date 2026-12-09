@@ -10,13 +10,17 @@ A standalone offline Windows photo/video mosaic maker. Import selected files, a 
 
 ## Compose
 
+Adjust your settings first, then click **Generate preview** in the top toolbar. Imports, rotation, sizing, backgrounds and crop changes save immediately but do not repeatedly render the collage. **Changes pending** means the displayed preview is the previous composition. **Generating…** and an animated activity bar show when the background worker is running; completion shows **Preview ready**. Export image saves PNG/JPEG using the latest settings even if you have not refreshed the preview.
+
+Select one or more tiles and use **Anticlockwise** / **Clockwise** for 90-degree turns. Rotation supports undo and saved projects and is applied after imported Rapid Batch crops. Click Generate preview to see the resulting layout.
+
 **Tile size range:** enable **Limit tile size variation**, then set **Smallest tile** and **Biggest tile**. These are percentages of the average included tile **area**, not width/height or a percentage of the whole canvas. Try **80% / 120%** for balanced sizes, or **100% / 100%** for equal areas. New projects start at **50% / 200%**. The current measured range appears below the controls. Larger/smaller adjustments still express your priorities, but stay inside the enabled bounds. Excluded items are not counted.
 
 The layout first tries proportional mosaics within those bounds, then considers proportional row/column packings if needed. Tighter limits can leave more background gaps. Images retain their proportions; this does not silently enable cropping. Limits apply to normalized tile areas before final pixel rounding, so exported pixel areas can differ slightly. Settings support undo/redo, autosave and named projects. Existing older projects keep their stored layouts and load with limits off until you enable them. Disable the checkbox for the previous unrestricted layout behavior.
 
 - Choose 9:16, 16:9, 1:1, 4:5, 3:2, A4 portrait/landscape, or custom pixel dimensions (2–8192). A4 presets are 2480×3508 and 3508×2480 pixels; no print-service integration is included.
 - The bounded seeded layout search partitions horizontally and vertically, ranks canvas coverage, requested relative sizes and tiny-tile avoidance, and scales each source proportionally. Portrait stays portrait, landscape stays landscape. **No new crop is automatic.** Unfillable area shows the background.
-- Ctrl-click tiles or use extended selection in the bottom strip. Make selected larger/smaller changes relative area and regenerates the arrangement. Excluded items remain in the strip. Drag the strip to reorder; Regenerate layout changes the seed.
+- Ctrl-click tiles or use extended selection in the bottom strip. Make selected larger/smaller changes relative area for the next generation. Excluded items remain in the strip. Drag the strip to reorder; Shuffle layout on next generation changes the seed.
 - Choose a background color/image or transparent PNG. Background images deliberately fill the background. Transparency does not carry into JPEG or MP4.
 - **Crop selected to fill tile** enables explicit per-tile crop/zoom; drag that tile to reposition. **Crop all to fill the canvas** explicitly permits a full-canvas crop layout. Reset selected crop restores the tile's crop controls. Imported Rapid Batch decisions are retained as a source canvas, and any collage adjustment is applied on top.
 - Ctrl+Z / Ctrl+Shift+Z undo/redo; Ctrl+S saves; X toggles exclusion outside typing controls. Save creates a named `.collage.json`; edits autosave it and `.state/recovery.collage.json`. The seed and chosen normalized tile rectangles are persisted for deterministic reopening. The sidebar scrolls independently on short windows.

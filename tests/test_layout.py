@@ -81,3 +81,17 @@ def test_bounds_persist_and_legacy_projects_keep_existing_layout(tmp_path):
     assert not legacy.limit_tile_sizes and legacy.layout==p.layout
     data['min_tile_percent']=110; path.write_text(json.dumps(data))
     with pytest.raises(ValueError,match='Tile size limits'): CollageProject.load(path)
+
+
+@pytest.mark.parametrize('source_canvas',[None,[80,40]])
+@pytest.mark.parametrize('rotation',[90,180,270])
+def test_tile_rotation_preserves_imported_composition(tmp_path,source_canvas,rotation):
+    from rapid_collage.render import tile_image
+    path=tmp_path/'orientation.png'
+    image=Image.new('RGB',(80,40),'red'); image.paste('blue',(40,0,80,40)); image.save(path)
+    tile=Tile(Item(str(path),'photo',width=80,height=40),source_canvas=source_canvas)
+    before=tile_image(tile,80,40)
+    tile.rotation=rotation
+    size=(40,80) if rotation%180 else (80,40)
+    assert tile.aspect==size[0]/size[1]
+    assert tile_image(tile,*size).tobytes()==before.rotate(-rotation,expand=True).tobytes()

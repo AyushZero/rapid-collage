@@ -56,3 +56,13 @@ These are single-run wall-clock measurements on this development machine, using 
 - UI screenshots and functional assertions are separate from the 1,000-item model/import measurements. No sustained real-media editing latency benchmark is claimed.
 - Offline runtime is implemented; clean installation requires dependencies and FFmpeg/FFprobe available locally or an initial download. No packaged executable installer is provided.
 - No user media, catalogs, saved projects, recovery files, binaries, virtual environments or generated exports are included in the public repository.
+
+
+## 9 December 2026 — manual generation and rotation
+
+- Full suite: **30 passed**. Native UI tests run in fresh processes.
+- Generated asymmetric images verify 90/180/270-degree rotations, both plain and on top of imported source canvases; proportions and rendered pixels agree.
+- UI regression checks imports/settings do not render automatically, both rotation buttons, pending state, visible busy feedback, one render per click, undo and persisted rotation.
+- Existing video export/playback, layout bounds, persistence and short-window tests pass.
+- Inspected a generated 1366x640 desktop capture: main Generate preview action, ready status and bottom filmstrip remain visible. Rotation buttons were placed at the top of the sidebar for short windows.
+- Indicator is indeterminate during image generation; it does not claim a measurable percentage or ETA. Real personal media collections were not used in this check.

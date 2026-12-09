@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='rapid-validation-') as tmp:
         start=time.perf_counter(); layout=generate(project); metrics['layout_seconds']=time.perf_counter()-start
         assert len(layout)==1000
         w=CollageWindow(recover=False); w.recovery=tmp/'recovery.collage.json'
-        w.project=CollageProject.load(ROOT/'sample-media/demo.collage.json'); w.refresh(False)
+        w.project=CollageProject.load(ROOT/'sample-media/demo.collage.json'); w.refresh(False); w.request_preview(False)
     else:
         from rapid_classifier.app import ClassifierWindow,STYLE
         from rapid_classifier.catalog import Catalog

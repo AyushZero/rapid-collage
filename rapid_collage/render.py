@@ -34,6 +34,7 @@ def tile_image(tile,width,height,time=0,preview=False):
             image=image.resize((p.width,p.height),Image.Resampling.LANCZOS)
             base=Image.new('RGB',tuple(tile.source_canvas),'black'); base.paste(image,(p.left,p.top)); image=base
         elif item.rotation%360: image=image.rotate(-item.rotation,expand=True)
+    if tile.rotation: image=image.rotate(-tile.rotation,expand=True)
     scale=(max if tile.crop else min)(width/image.width,height/image.height)*tile.zoom
     w,h=max(1,round(image.width*scale)),max(1,round(image.height*scale))
     image=image.resize((w,h),Image.Resampling.LANCZOS).convert('RGBA')

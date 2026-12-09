@@ -21,12 +21,15 @@ class Tile:
     zoom: float=1
     source_canvas: list[int]|None=None
     end_mode: str='loop'
+    rotation: int=0
 
     @property
     def aspect(self):
-        if self.source_canvas: return self.source_canvas[0]/self.source_canvas[1]
-        w,h=max(1,self.item.width),max(1,self.item.height)
-        return h/w if self.item.rotation%180 else w/h
+        if self.source_canvas: w,h=self.source_canvas
+        else:
+            w,h=max(1,self.item.width),max(1,self.item.height)
+            if self.item.rotation%180: w,h=h,w
+        return h/w if self.rotation%180 else w/h
 
 @dataclass
 class CollageProject:
@@ -78,6 +81,7 @@ class CollageProject:
         if not isinstance(p.limit_tile_sizes,bool) or not (math.isfinite(p.min_tile_percent) and math.isfinite(p.max_tile_percent) and 10<=p.min_tile_percent<=100<=p.max_tile_percent<=1000):
             raise ValueError('Tile size limits must contain the average: minimum 10–100%, maximum 100–1000%')
         for t in p.tiles:
+            if t.rotation not in (0,90,180,270): raise ValueError('Invalid tile rotation')
             if not all(math.isfinite(v) for v in (t.weight,t.pan_x,t.pan_y,t.zoom)) or not .1<=t.weight<=10 or not 1<=t.zoom<=8 or t.end_mode not in ('loop','hold'):
                 raise ValueError('Invalid tile settings')
         return p

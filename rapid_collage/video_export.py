@@ -43,7 +43,7 @@ class CollageExporter(Exporter):
                         prefix=ffmpeg_filter(item,*tile.source_canvas)+','
                         sw,sh=tile.source_canvas; rotation=0
                     else: sw,sh,rotation=item.width,item.height,item.rotation
-                    transform=Item(item.path,'video',width=sw,height=sh,rotation=rotation,mode='fill' if tile.crop else 'fit',
+                    transform=Item(item.path,'video',width=sw,height=sh,rotation=(rotation+tile.rotation)%360,mode='fill' if tile.crop else 'fit',
                                    x=tile.pan_x,y=tile.pan_y,zoom=tile.zoom)
                     final_filter=ffmpeg_filter(transform,w,h).replace('format=yuv444p','format=rgba').replace(':black',':black@0')
                     frames=max(1,round(min(length,duration)*p.fps))
