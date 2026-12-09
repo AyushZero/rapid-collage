@@ -76,3 +76,13 @@ These are single-run wall-clock measurements on this development machine, using 
 - Missing-source UI test verifies an inline error and continued navigation to the next image.
 - Inspected the adjustment window at 1000x640 logical pixels: large central image, side arrows, Undo above the two rotation buttons, all controls visible. Preview cache is bounded to three images with one decoding worker and no more than three pending loads.
 - Photo adjustments use the shared still-rendering path for PNG/JPEG and photo tiles in MP4; actual personal collections and every source codec were not tested.
+
+
+## 9 December 2026 — filled irregular mosaics
+
+- Full suite: **40 passed**. New fill-mode coverage tests include 1, 7, 307 and 1,000 mixed-orientation tiles, odd canvas dimensions, determinism and 80–120% tile-area limits.
+- Raster coverage masks contain no uncovered pixels. Actual Pillow composition test with extreme pan offsets contains only source color, with no background seams. Fill mode clamps placement to prevent exposed edges.
+- A 307-item synthetic metadata layout took **0.13 seconds** locally; this measures layout only, excluding source decoding/rendering. Inspected its colored, numbered rectangle visualization for irregularity and complete coverage.
+- Fill mode searches seeded full-canvas partitions and reassigns equally weighted sources by aspect ratio to reduce cropping. Existing video/export tests passed using the new default; ordinary and imported-photo crop tests remain covered.
+- Existing projects without the new field load in the prior uncropped mode. A UI test verifies explicitly enabling Fill canvas, deferred generation, full coverage and persistence.
+- Cropping is necessary for exact filling with arbitrary source ratios and strict area bounds. The amount depends on the collection; source-internal black bars and transparent source pixels are not removed.

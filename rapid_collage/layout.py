@@ -1,4 +1,5 @@
 """Seeded slicing-tree mosaics with proportional, uncropped leaf rectangles."""
+import copy
 import math
 import random
 from dataclasses import dataclass
@@ -84,6 +85,56 @@ def bounded_candidates(tiles,desired,target,seed,cancel):
             if transposed: result={k:[y,x,h,w] for k,(x,y,w,h) in result.items()}
             yield result
 
+def filled_layout(tiles,desired,target,seed,cancel):
+    """Partition the entire canvas; optimize source retention, never leave shelf gaps."""
+    best=None; best_score=float('inf')
+    rng=random.Random(seed)
+    for attempt in range(16):
+        if cancel is not None and cancel.is_set(): return {}
+        result={}
+        def split(items,x,y,w,h):
+            if len(items)==1:
+                result[items[0].item.id]=[x,y,w,h]; return
+            area=sum(desired[t.item.id] for t in items)
+            # Similar orientations cluster; alternative seeded orders break long rows.
+            ordered=sorted(items,key=lambda t:t.aspect)
+            if attempt%3==1: ordered.reverse()
+            if attempt%3==2: rng.shuffle(ordered)
+            cumulative=0; cut=1
+            for i,t in enumerate(ordered[:-1],1):
+                cumulative+=desired[t.item.id]; cut=i
+                if cumulative>=area/2: break
+            a,b=ordered[:cut],ordered[cut:]
+            fraction=sum(desired[t.item.id] for t in a)/area
+            candidates=[]
+            for vertical in (True,False):
+                aw,ah=(w*fraction,h) if vertical else (w,h*fraction)
+                bw,bh=(w*(1-fraction),h) if vertical else (w,h*(1-fraction))
+                cost=0
+                for group,gw,gh in ((a,aw,ah),(b,bw,bh)):
+                    # Approximate each group's eventual tile proportions.
+                    mean=sum(math.log(t.aspect)*desired[t.item.id] for t in group)/sum(desired[t.item.id] for t in group)
+                    cost+=abs(math.log(gw*target/gh)-mean)
+                candidates.append((cost,vertical))
+            vertical=min(candidates)[1]
+            if attempt and rng.random()<.12: vertical=not vertical
+            if vertical:
+                split(a,x,y,w*fraction,h); split(b,x+w*fraction,y,w*(1-fraction),h)
+            else:
+                split(a,x,y,w,h*fraction); split(b,x,y+h*fraction,w,h*(1-fraction))
+        split(tiles,0,0,1,1)
+        # Reassign equally weighted photos to the closest-shaped available cells.
+        # Sorting log-aspects minimizes total absolute log-aspect error in each group.
+        groups={}
+        for tile in tiles: groups.setdefault(tile.weight,[]).append(tile)
+        for group in groups.values():
+            cells=sorted([result[t.item.id] for t in group],key=lambda r:r[2]*target/r[3])
+            for tile,cell in zip(sorted(group,key=lambda t:t.aspect),cells): result[tile.item.id]=cell
+        score=sum(desired[t.item.id]*(1-min(t.aspect/(result[t.item.id][2]*target/result[t.item.id][3]),
+                   (result[t.item.id][2]*target/result[t.item.id][3])/t.aspect)) for t in tiles)
+        if score<best_score: best,best_score=result,score
+    return best
+
 def generate(project,cancel=None,attempts=128):
     tiles=project.included()
     if not tiles: return {}
@@ -92,6 +143,11 @@ def generate(project,cancel=None,attempts=128):
     total=sum(t.weight for t in tiles)
     limited=project.limit_tile_sizes
     desired=bounded_shares(tiles,project.min_tile_percent,project.max_tile_percent) if limited else {t.item.id:t.weight/total for t in tiles}
+    if project.fill_canvas:
+        varied=[copy.copy(t) for t in tiles]
+        for tile in varied: tile.weight*=rng.uniform(.8,1.2)
+        desired=bounded_shares(varied,project.min_tile_percent,project.max_tile_percent) if limited else {t.item.id:t.weight/sum(v.weight for v in varied) for t in varied}
+        return filled_layout(tiles,desired,target,project.seed,cancel)
     best=None; score=float('inf')
     def consider(candidate):
         nonlocal best,score

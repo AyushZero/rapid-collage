@@ -62,6 +62,7 @@ class CollageProject:
     audio_mode: str='silence'
     audio_source: str=''
     music: str=''
+    fill_canvas: bool=True
     limit_tile_sizes: bool=True
     min_tile_percent: float=50
     max_tile_percent: float=200
@@ -87,6 +88,7 @@ class CollageProject:
         if data.pop('type',None)!='rapid-collage' or data.pop('version',None)!=1: raise ValueError('Unsupported collage project')
         # Existing saved compositions retain their original behavior until limits are enabled.
         data.setdefault('limit_tile_sizes',False)
+        data.setdefault('fill_canvas',False)
         data['tiles']=[Tile(item=Item(**v.pop('item')),**v) for v in data['tiles']]
         p=cls(**data)
         if any(not isinstance(v,int) or not 2<=v<=8192 for v in (p.width,p.height)): raise ValueError('Canvas dimensions must be 2–8192')

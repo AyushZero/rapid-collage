@@ -109,6 +109,7 @@ class CollageWindow(QMainWindow):
         self.width_box=QSpinBox(); self.height_box=QSpinBox()
         for box in (self.width_box,self.height_box): box.setRange(2,8192); box.setKeyboardTracking(False); box.valueChanged.connect(self.size_changed)
         form.addRow('Width (px)',self.width_box); form.addRow('Height (px)',self.height_box)
+        self.fill_canvas=QCheckBox('Fill canvas · crop edges to fit'); self.fill_canvas.toggled.connect(lambda value:self.change(lambda:setattr(self.project,'fill_canvas',value))); form.addRow(self.fill_canvas)
         self.limit_sizes=QCheckBox('Limit tile size variation'); self.limit_sizes.toggled.connect(lambda value:self.change(lambda:setattr(self.project,'limit_tile_sizes',value)))
         form.addRow(self.limit_sizes)
         self.min_size=number(10,100,5,0); self.max_size=number(100,1000,10,0)
@@ -116,7 +117,7 @@ class CollageWindow(QMainWindow):
         self.min_size.valueChanged.connect(lambda value:self.change(lambda:setattr(self.project,'min_tile_percent',value)))
         self.max_size.valueChanged.connect(lambda value:self.change(lambda:setattr(self.project,'max_tile_percent',value)))
         form.addRow('Smallest tile',self.min_size); form.addRow('Biggest tile',self.max_size)
-        size_help=QLabel('100% = average tile area. Try 80%–120% for similar sizes. Tighter limits may leave more background.'); size_help.setWordWrap(True); form.addRow(size_help)
+        size_help=QLabel('100% = average tile area. Try 80%–120% for similar sizes. Fill canvas removes gaps; tighter limits may crop more.'); size_help.setWordWrap(True); form.addRow(size_help)
         self.size_range=QLabel(); self.size_range.setWordWrap(True); form.addRow(self.size_range)
         form.addRow(button('Shuffle layout on next generation',self.regenerate))
 
@@ -130,7 +131,7 @@ class CollageWindow(QMainWindow):
         form.addRow(button('Background color',self.choose_color)); form.addRow(button('Background image',self.choose_background))
         form.addRow(button('Clear background image',lambda:self.change(lambda:setattr(self.project,'background_image',''),False)))
         self.transparent=QCheckBox('Transparent background (PNG)'); self.transparent.toggled.connect(lambda v:self.change(lambda:setattr(self.project,'transparent',v),False)); form.addRow(self.transparent)
-        help_label=QLabel('Ctrl-click to select multiple tiles.\nDrag a cropped tile to reposition.\nUse the filmstrip to exclude or reorder.\n\nNo automatic cropping. Remaining space uses the selected background.')
+        help_label=QLabel('Ctrl-click to select multiple tiles.\nDrag a cropped tile to reposition.\nUse the filmstrip to exclude or reorder.\n\nFill canvas crops edges without stretching. Turn it off to preserve full images with background gaps.')
         help_label.setWordWrap(True); form.addRow(help_label)
         self.form=form
         form.addRow(QLabel('VIDEO COMPOSITION'))
@@ -204,7 +205,7 @@ class CollageWindow(QMainWindow):
         self.rotate_left.setEnabled(tile is not None); self.rotate_right.setEnabled(tile is not None)
         self.width_box.setValue(p.width); self.height_box.setValue(p.height)
         self.preset.setCurrentText(next((key for key,value in PRESETS.items() if value==(p.width,p.height)),'Custom'))
-        self.transparent.setChecked(p.transparent)
+        self.transparent.setChecked(p.transparent); self.fill_canvas.setChecked(p.fill_canvas)
         self.limit_sizes.setChecked(p.limit_tile_sizes); self.min_size.setValue(p.min_tile_percent); self.max_size.setValue(p.max_tile_percent)
         self.min_size.setEnabled(p.limit_tile_sizes); self.max_size.setEnabled(p.limit_tile_sizes)
         self.exclude.setChecked(bool(tile and tile.item.excluded)); self.crop.setChecked(bool(tile and tile.crop)); self.zoom.setValue(tile.zoom if tile else 1)
@@ -273,14 +274,7 @@ class CollageWindow(QMainWindow):
         if self.gesture and self.gesture!=self.project: self.history.append(self.gesture); self.future=[]; self.save_timer.start()
         self.gesture=None
     def crop_all(self):
-        def update():
-            layout=self.project.layout
-            if not layout: return
-            x=min(r[0] for r in layout.values()); y=min(r[1] for r in layout.values())
-            width=max(r[0]+r[2] for r in layout.values())-x; height=max(r[1]+r[3] for r in layout.values())-y
-            for key,r in layout.items(): layout[key]=[(r[0]-x)/width,(r[1]-y)/height,r[2]/width,r[3]/height]
-            for tile in self.project.included(): tile.crop=True
-        self.change(update,False)
+        self.change(lambda:setattr(self.project,'fill_canvas',True))
     def reset_crop(self):
         def reset(tile): tile.crop=False; tile.pan_x=tile.pan_y=0; tile.zoom=1
         self.tiles_change(reset)

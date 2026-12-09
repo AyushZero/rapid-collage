@@ -30,7 +30,7 @@ class CollageExporter(Exporter):
                 self.check(); item=tile.item
                 x,y,w,h=pixel_rect(p.layout[item.id],p.width,p.height)
                 if item.is_photo:
-                    source=root/f'{n}.png'; tile_image(tile,w,h).save(source)
+                    source=root/f'{n}.png'; tile_image(tile,w,h,fill_canvas=p.fill_canvas).save(source)
                     args+=['-loop','1','-framerate',str(p.fps),'-i',str(source)]
                     filters.append(f'[{n}:v]format=rgba,setsar=1[v{n}]')
                 else:
@@ -43,8 +43,13 @@ class CollageExporter(Exporter):
                         prefix=ffmpeg_filter(item,*tile.source_canvas)+','
                         sw,sh=tile.source_canvas; rotation=0
                     else: sw,sh,rotation=item.width,item.height,item.rotation
-                    transform=Item(item.path,'video',width=sw,height=sh,rotation=(rotation+tile.rotation)%360,mode='fill' if tile.crop else 'fit',
+                    transform=Item(item.path,'video',width=sw,height=sh,rotation=(rotation+tile.rotation)%360,mode='fill' if tile.crop or p.fill_canvas else 'fit',
                                    x=tile.pan_x,y=tile.pan_y,zoom=tile.zoom)
+                    if p.fill_canvas:
+                        from .geometry import for_item
+                        placement=for_item(transform,sw,sh,w,h)
+                        transform.x=max(-(placement.width-w)/2/w,min((placement.width-w)/2/w,transform.x))
+                        transform.y=max(-(placement.height-h)/2/h,min((placement.height-h)/2/h,transform.y))
                     final_filter=ffmpeg_filter(transform,w,h).replace('format=yuv444p','format=rgba').replace(':black',':black@0')
                     frames=max(1,round(min(length,duration)*p.fps))
                     self.command(['-ss',str(item.trim_start),'-i',item.path,'-an','-vf',prefix+final_filter+f',fps={p.fps}',

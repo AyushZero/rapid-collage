@@ -195,3 +195,18 @@ def test_quick_adjustment_missing_photo_navigation_and_click_guard(tmp_path):
         assert not d.next.isEnabled()
         d.previous.click(); assert 'Could not load' in d.view.message
     finally: d.reject(); w.close()
+
+
+def test_fill_canvas_toggle_generates_full_coverage_and_persists(tmp_path):
+    from rapid_collage.project import CollageProject
+    app=QApplication.instance(); paths=[]
+    for n,size in enumerate([(300,100),(100,300),(200,200)]):
+        path=tmp_path/f'{n}.png'; Image.new('RGB',size,'red').save(path); paths.append(path)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.json'; w.append_tiles(import_media(paths)); w.show()
+    try:
+        w.fill_canvas.setChecked(False); w.fill_canvas.setChecked(True)
+        assert not w.project.layout and w.canvas.image is None
+        w.generate_button.click(); wait(app,lambda:w.canvas.image is not None)
+        assert abs(sum(r[2]*r[3] for r in w.project.layout.values())-1)<1e-9
+        w.save(); w.save_pool.waitForDone(); assert CollageProject.load(w.recovery).fill_canvas
+    finally: w.close()

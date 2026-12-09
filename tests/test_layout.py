@@ -11,7 +11,7 @@ def fixture_tiles():
     return [Tile(Item(str(n),'photo',width=w,height=h)) for n,(w,h) in enumerate([(800,400),(400,800),(600,600),(300,800),(900,500),(800,600)])]
 
 def test_layout_deterministic_no_overlap_and_preserves_aspects():
-    p=CollageProject(tiles=fixture_tiles(),width=1080,height=1920)
+    p=CollageProject(fill_canvas=False,tiles=fixture_tiles(),width=1080,height=1920)
     a=generate(p); assert a==generate(p)
     for tile in p.tiles:
         x,y,w,h=a[tile.item.id]
@@ -23,7 +23,7 @@ def test_layout_deterministic_no_overlap_and_preserves_aspects():
             assert min(x+w,xx+ww)-max(x,xx)<1e-8 or min(y+h,yy+hh)-max(y,yy)<1e-8
 
 def test_enlargement_and_exclusion():
-    p=CollageProject(tiles=fixture_tiles())
+    p=CollageProject(fill_canvas=False,tiles=fixture_tiles())
     key=p.tiles[0].item.id
     before=generate(p)[key]
     p.tiles[0].weight=5
@@ -35,7 +35,7 @@ def test_enlargement_and_exclusion():
 def test_full_content_background_and_transparency(tmp_path):
     path=tmp_path/'wide.png'
     Image.new('RGB',(200,100),'red').save(path)
-    p=CollageProject(tiles=[Tile(Item(str(path),'photo',width=200,height=100))],width=100,height=100,transparent=True)
+    p=CollageProject(fill_canvas=False,tiles=[Tile(Item(str(path),'photo',width=200,height=100))],width=100,height=100,transparent=True)
     p.layout=generate(p)
     image=render(p)
     assert image.getpixel((50,0))[3]==0
@@ -46,7 +46,7 @@ def test_full_content_background_and_transparency(tmp_path):
 @pytest.mark.parametrize('count,size,limits',[(1,(1080,1920),(80,120)),(2,(1920,1080),(100,100)),(6,(1080,1080),(80,120)),(31,(101,607),(90,110))])
 def test_hard_size_bounds_preserve_proportions_and_do_not_overlap(count,size,limits):
     tiles=[Tile(Item(str(n),'photo',width=[100,1600,400][n%3],height=[1200,200,400][n%3]),weight=[.1,10,1][n%3]) for n in range(count)]
-    p=CollageProject(tiles=tiles,width=size[0],height=size[1],min_tile_percent=limits[0],max_tile_percent=limits[1])
+    p=CollageProject(fill_canvas=False,tiles=tiles,width=size[0],height=size[1],min_tile_percent=limits[0],max_tile_percent=limits[1])
     p.layout=generate(p); smallest,biggest=relative_sizes(p.layout)
     assert smallest>=limits[0]-1e-7 and biggest<=limits[1]+1e-7
     assert p.layout==generate(p)
@@ -61,7 +61,7 @@ def test_hard_size_bounds_preserve_proportions_and_do_not_overlap(count,size,lim
 
 def test_range_respects_enlargement_until_cap_and_exclusion():
     tiles=[Tile(Item(str(n),'photo',width=400,height=400)) for n in range(8)]
-    p=CollageProject(tiles=tiles,min_tile_percent=80,max_tile_percent=120)
+    p=CollageProject(fill_canvas=False,tiles=tiles,min_tile_percent=80,max_tile_percent=120)
     before=generate(p)[tiles[0].item.id]; tiles[0].weight=10
     p.layout=generate(p); after=p.layout[tiles[0].item.id]
     areas={k:r[2]*r[3] for k,r in p.layout.items()}; average=sum(areas.values())/len(areas)
@@ -73,7 +73,7 @@ def test_range_respects_enlargement_until_cap_and_exclusion():
 
 def test_bounds_persist_and_legacy_projects_keep_existing_layout(tmp_path):
     import json
-    p=CollageProject(tiles=fixture_tiles(),min_tile_percent=85,max_tile_percent=115); p.layout=generate(p)
+    p=CollageProject(fill_canvas=False,tiles=fixture_tiles(),min_tile_percent=85,max_tile_percent=115); p.layout=generate(p)
     path=tmp_path/'project.json'; p.save(path); loaded=CollageProject.load(path)
     assert loaded==p and generate(loaded)==p.layout
     data=json.loads(path.read_text()); [data.pop(field) for field in ('limit_tile_sizes','min_tile_percent','max_tile_percent')]
@@ -111,7 +111,7 @@ def test_quick_crop_rotation_and_repeated_crop_match_pixels(tmp_path):
     assert abs(tile.aspect-2/3)<1e-9
     tile.crop_image([0,0,.5,1]); expected=expected.crop((0,0,20,60))
     assert source_image(tile).tobytes()==expected.tobytes()
-    p=CollageProject(tiles=[tile]); p.save(tmp_path/'crop.json')
+    p=CollageProject(fill_canvas=False,tiles=[tile]); p.save(tmp_path/'crop.json')
     assert CollageProject.load(tmp_path/'crop.json')==p
     tile.rotate(-90); expected=expected.rotate(90,expand=True)
     assert source_image(tile).tobytes()==expected.tobytes()
@@ -125,3 +125,29 @@ def test_quick_crop_after_rapid_source_canvas(tmp_path):
     tile.crop_image([.25,0,.5,1])
     assert source_image(tile).tobytes()==expected.tobytes()
     assert tile.aspect==80/90
+
+
+@pytest.mark.parametrize('count,dimensions',[(1,(301,501)),(7,(911,573)),(307,(1080,1920)),(1000,(1920,1080))])
+def test_filled_mosaic_covers_every_pixel_with_size_bounds(count,dimensions):
+    from PIL import ImageDraw
+    from rapid_collage.layout import pixel_rect
+    tiles=[Tile(Item(str(n),'photo',width=[900,400,800][n%3],height=[400,900,800][n%3])) for n in range(count)]
+    p=CollageProject(tiles=tiles,width=dimensions[0],height=dimensions[1],fill_canvas=True,min_tile_percent=80,max_tile_percent=120)
+    p.layout=generate(p)
+    assert len(p.layout)==count and p.layout==generate(p)
+    assert abs(sum(r[2]*r[3] for r in p.layout.values())-1)<1e-9
+    low,high=relative_sizes(p.layout); assert low>=80-1e-7 and high<=120+1e-7
+    mask=Image.new('L',dimensions); draw=ImageDraw.Draw(mask)
+    for rect in p.layout.values():
+        x,y,w,h=pixel_rect(rect,*dimensions); draw.rectangle((x,y,x+w-1,y+h-1),fill=255)
+    assert mask.getextrema()==(255,255)
+
+
+def test_fill_render_has_no_background_even_with_panning(tmp_path):
+    tiles=[]
+    for n,size in enumerate([(100,300),(300,100),(200,200),(100,200),(400,100)]):
+        path=tmp_path/f'{n}.png'; Image.new('RGB',size,'red').save(path)
+        tiles.append(Tile(Item(str(path),'photo',width=size[0],height=size[1]),pan_x=2,pan_y=-2))
+    p=CollageProject(tiles=tiles,width=431,height=319,fill_canvas=True,background='#00ff00')
+    p.layout=generate(p)
+    assert render(p).convert('RGB').getextrema()==((255,255),(0,0),(0,0))

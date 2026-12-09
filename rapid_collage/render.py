@@ -43,13 +43,15 @@ def crop_bounds(rect,width,height):
     left=max(0,min(width-1,round(x*width))); top=max(0,min(height-1,round(y*height)))
     return left,top,max(left+1,min(width,round((x+w)*width))),max(top+1,min(height,round((y+h)*height)))
 
-def tile_image(tile,width,height,time=0,preview=False):
+def tile_image(tile,width,height,time=0,preview=False,fill_canvas=False):
     image=source_image(tile,width,height,time,preview)
-    scale=(max if tile.crop else min)(width/image.width,height/image.height)*tile.zoom
+    scale=(max if tile.crop or fill_canvas else min)(width/image.width,height/image.height)*tile.zoom
     w,h=max(1,round(image.width*scale)),max(1,round(image.height*scale))
     image=image.resize((w,h),Image.Resampling.LANCZOS).convert('RGBA')
     result=Image.new('RGBA',(width,height),(0,0,0,0))
-    result.alpha_composite(image,(round((width-w)/2+tile.pan_x*width),round((height-h)/2+tile.pan_y*height)))
+    x,y=round((width-w)/2+tile.pan_x*width),round((height-h)/2+tile.pan_y*height)
+    if fill_canvas: x,y=max(width-w,min(0,x)),max(height-h,min(0,y))
+    result.alpha_composite(image,(x,y))
     return result
 
 def render(project,width=None,height=None,preview=False,time=0,errors=None,cancel=None):
@@ -59,7 +61,7 @@ def render(project,width=None,height=None,preview=False,time=0,errors=None,cance
         if cancel is not None and cancel.is_set(): return result
         if tile.item.id not in project.layout: continue
         x,y,w,h=pixel_rect(project.layout[tile.item.id],width,height)
-        try: result.alpha_composite(tile_image(tile,w,h,time,preview),(x,y))
+        try: result.alpha_composite(tile_image(tile,w,h,time,preview,project.fill_canvas),(x,y))
         except Exception as exc:
             if errors is None: raise
             errors.append(f'{tile.item.path}: {exc}')
