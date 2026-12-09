@@ -90,7 +90,7 @@ class CollageWindow(QMainWindow):
         center=QWidget(); self.setCentralWidget(center); root=QVBoxLayout(center)
         top=QHBoxLayout(); title=QLabel('RAPID COLLAGE'); title.setObjectName('title'); top.addWidget(title)
         shortcut(self,self.new_project)
-        for text,fn in [('New project',self.new_project),('Add files',self.add_files),('Add folder',self.import_folder),('Import Rapid project',self.add_rapid),('Open',self.open_dialog),('Save',self.save_as)]: top.addWidget(button(text,fn))
+        for text,fn in [('New project',self.new_project),('Adjust images',self.adjust_images),('Add files',self.add_files),('Add folder',self.import_folder),('Import Rapid project',self.add_rapid),('Open',self.open_dialog),('Save',self.save_as)]: top.addWidget(button(text,fn))
         top.addStretch(); root.addLayout(top)
         self.topbar=QHBoxLayout(); self.generate_button=button('Generate preview',lambda:self.request_preview(False),True); self.topbar.addWidget(self.generate_button)
         self.preview_status=QLabel(); self.preview_status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred); self.topbar.addWidget(self.preview_status,1)
@@ -172,7 +172,12 @@ class CollageWindow(QMainWindow):
     def tiles_change(self,fn,layout=True):
         self.change(lambda:[fn(t) for t in self.project.tiles if t.item.id in self.selection],layout)
     def resize_selected(self,factor): self.tiles_change(lambda t:setattr(t,'weight',max(.1,min(10,t.weight*factor))))
-    def rotate_selected(self,degrees): self.tiles_change(lambda t:setattr(t,'rotation',(t.rotation+degrees)%360))
+    def rotate_selected(self,degrees): self.tiles_change(lambda t:t.rotate(degrees))
+    def adjust_images(self):
+        if not any(t.item.is_photo for t in self.project.tiles):
+            self.statusBar().showMessage('Add photos first to use quick adjustment.',8000); return
+        from .adjustment import AdjustmentDialog
+        self.edit_layout(); dialog=AdjustmentDialog(self); dialog.exec(); dialog.deleteLater()
     def regenerate(self): self.change(lambda:setattr(self.project,'seed',self.project.seed+1))
     def preset_changed(self,text):
         if text in PRESETS:

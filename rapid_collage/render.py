@@ -10,7 +10,7 @@ def background(project,width,height,transparent=True):
         result.alpha_composite(ImageOps.fit(image.convert('RGBA'),(width,height),method=Image.Resampling.LANCZOS))
     return result
 
-def tile_image(tile,width,height,time=0,preview=False):
+def source_image(tile,width=1800,height=1800,time=0,preview=False):
     item=tile.item
     if item.is_photo:
         if tile.source_canvas:
@@ -35,6 +35,16 @@ def tile_image(tile,width,height,time=0,preview=False):
             base=Image.new('RGB',tuple(tile.source_canvas),'black'); base.paste(image,(p.left,p.top)); image=base
         elif item.rotation%360: image=image.rotate(-item.rotation,expand=True)
     if tile.rotation: image=image.rotate(-tile.rotation,expand=True)
+    if tile.image_crop: image=image.crop(crop_bounds(tile.image_crop,*image.size))
+    return image
+
+def crop_bounds(rect,width,height):
+    x,y,w,h=rect
+    left=max(0,min(width-1,round(x*width))); top=max(0,min(height-1,round(y*height)))
+    return left,top,max(left+1,min(width,round((x+w)*width))),max(top+1,min(height,round((y+h)*height)))
+
+def tile_image(tile,width,height,time=0,preview=False):
+    image=source_image(tile,width,height,time,preview)
     scale=(max if tile.crop else min)(width/image.width,height/image.height)*tile.zoom
     w,h=max(1,round(image.width*scale)),max(1,round(image.height*scale))
     image=image.resize((w,h),Image.Resampling.LANCZOS).convert('RGBA')

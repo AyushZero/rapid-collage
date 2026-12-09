@@ -95,3 +95,33 @@ def test_tile_rotation_preserves_imported_composition(tmp_path,source_canvas,rot
     size=(40,80) if rotation%180 else (80,40)
     assert tile.aspect==size[0]/size[1]
     assert tile_image(tile,*size).tobytes()==before.rotate(-rotation,expand=True).tobytes()
+
+
+def test_quick_crop_rotation_and_repeated_crop_match_pixels(tmp_path):
+    from rapid_collage.render import source_image
+    path=tmp_path/'crop.png'
+    image=Image.new('RGB',(100,80),'red'); image.paste('blue',(50,0,100,80)); image.save(path)
+    tile=Tile(Item(str(path),'photo',width=100,height=80))
+    tile.crop_image([.2,.25,.6,.5])
+    expected=image.crop((20,20,80,60))
+    assert source_image(tile).tobytes()==expected.tobytes()
+    assert tile.aspect==1.5
+    tile.rotate(90); expected=expected.rotate(-90,expand=True)
+    assert source_image(tile).tobytes()==expected.tobytes()
+    assert abs(tile.aspect-2/3)<1e-9
+    tile.crop_image([0,0,.5,1]); expected=expected.crop((0,0,20,60))
+    assert source_image(tile).tobytes()==expected.tobytes()
+    p=CollageProject(tiles=[tile]); p.save(tmp_path/'crop.json')
+    assert CollageProject.load(tmp_path/'crop.json')==p
+    tile.rotate(-90); expected=expected.rotate(90,expand=True)
+    assert source_image(tile).tobytes()==expected.tobytes()
+
+
+def test_quick_crop_after_rapid_source_canvas(tmp_path):
+    from rapid_collage.render import source_image
+    path=tmp_path/'rapid.png'; Image.new('RGB',(100,200),'orange').save(path)
+    tile=Tile(Item(str(path),'photo',width=100,height=200,rotation=90),source_canvas=[160,90])
+    expected=source_image(tile).crop((40,0,120,90))
+    tile.crop_image([.25,0,.5,1])
+    assert source_image(tile).tobytes()==expected.tobytes()
+    assert tile.aspect==80/90

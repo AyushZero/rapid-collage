@@ -8,6 +8,17 @@ Before resetting, named work is saved to its existing project file. Unnamed work
 
 A standalone offline Windows photo/video mosaic maker. Import selected files, a folder, or an existing Rapid Batch project and compose an irregular rectangular collage with simultaneous video tiles.
 
+## Quick image adjustment
+
+Click **Adjust images** to open a focused photo window, starting with the selected image. Drag directly over the image and release to crop immediately; no crop tool or Apply button is needed. Tiny clicks are ignored. Dragging again crops the remaining image further.
+
+- **Anticlockwise / Clockwise** rotate 90 degrees, including an existing crop.
+- Use the side arrows or **Left / Right** keys to move between photos. Videos are skipped; excluded photos remain available and are labeled.
+- **Undo** or **Ctrl+Z** reverses the latest adjustment in this window, returning to its photo if necessary.
+- **Done**, Escape or closing the window keeps your changes. Adjustments autosave and never modify source files.
+
+Nearby photo previews are preloaded into a bounded three-image cache; loading failures appear in the window and do not block navigation. Crops apply after imported Rapid Batch source composition, before collage tile fit/fill. Returning to the main window leaves the collage marked **Changes pending**; click **Generate preview** when ready. Photos with crops also use those crops in image and MP4 exports.
+
 ## Compose
 
 Adjust your settings first, then click **Generate preview** in the top toolbar. Imports, rotation, sizing, backgrounds and crop changes save immediately but do not repeatedly render the collage. **Changes pending** means the displayed preview is the previous composition. **Generating…** and an animated activity bar show when the background worker is running; completion shows **Preview ready**. Export image saves PNG/JPEG using the latest settings even if you have not refreshed the preview.

@@ -22,6 +22,7 @@ class Tile:
     source_canvas: list[int]|None=None
     end_mode: str='loop'
     rotation: int=0
+    image_crop: list[float]|None=None
 
     @property
     def aspect(self):
@@ -29,7 +30,21 @@ class Tile:
         else:
             w,h=max(1,self.item.width),max(1,self.item.height)
             if self.item.rotation%180: w,h=h,w
-        return h/w if self.rotation%180 else w/h
+        if self.rotation%180: w,h=h,w
+        if self.image_crop:
+            x,y,cw,ch=self.image_crop; w*=cw; h*=ch
+        return w/h
+
+    def rotate(self,degrees):
+        for _ in range((degrees%360)//90):
+            if self.image_crop:
+                x,y,w,h=self.image_crop; self.image_crop=[max(0,1-y-h),x,h,w]
+            self.rotation=(self.rotation+90)%360
+
+    def crop_image(self,rect):
+        x,y,w,h=self.image_crop or [0,0,1,1]
+        rx,ry,rw,rh=rect
+        self.image_crop=[x+rx*w,y+ry*h,rw*w,rh*h]
 
 @dataclass
 class CollageProject:
@@ -81,6 +96,10 @@ class CollageProject:
         if not isinstance(p.limit_tile_sizes,bool) or not (math.isfinite(p.min_tile_percent) and math.isfinite(p.max_tile_percent) and 10<=p.min_tile_percent<=100<=p.max_tile_percent<=1000):
             raise ValueError('Tile size limits must contain the average: minimum 10–100%, maximum 100–1000%')
         for t in p.tiles:
+            if t.image_crop is not None:
+                r=t.image_crop
+                if len(r)!=4 or not all(math.isfinite(v) for v in r) or min(r[:2])<0 or min(r[2:])<=0 or r[0]+r[2]>1+1e-9 or r[1]+r[3]>1+1e-9 or not t.item.is_photo:
+                    raise ValueError('Invalid image crop')
             if t.rotation not in (0,90,180,270): raise ValueError('Invalid tile rotation')
             if not all(math.isfinite(v) for v in (t.weight,t.pan_x,t.pan_y,t.zoom)) or not .1<=t.weight<=10 or not 1<=t.zoom<=8 or t.end_mode not in ('loop','hold'):
                 raise ValueError('Invalid tile settings')

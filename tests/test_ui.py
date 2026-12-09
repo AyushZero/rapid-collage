@@ -135,3 +135,63 @@ def test_manual_generation_rotation_and_busy_feedback(tmp_path,monkeypatch):
         from rapid_collage.project import CollageProject
         assert CollageProject.load(w.recovery).tiles[0].rotation==270
     finally: release.set(); w.close()
+
+
+def test_quick_adjustment_drag_rotate_undo_navigation_and_save(tmp_path):
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt,QPoint
+    from rapid_collage.adjustment import AdjustmentDialog
+    from rapid_collage.project import CollageProject
+    app=QApplication.instance(); paths=[]
+    for n in range(3):
+        path=tmp_path/f'{n}.png'; Image.new('RGB',(300,200),'orange').save(path); paths.append(path)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.json'; w.append_tiles(import_media(paths)); w.show()
+    d=AdjustmentDialog(w); d.resize(900,500); d.show(); d.activateWindow()
+    try:
+        wait(app,lambda:d.view.image is not None)
+        assert d.view.height()>d.height()*.5
+        rect=d.view.image_rect()
+        start=QPoint(round(rect.left()+rect.width()*.25),round(rect.top()+rect.height()*.25))
+        end=QPoint(round(rect.left()+rect.width()*.75),round(rect.top()+rect.height()*.75))
+        QTest.mousePress(d.view,Qt.MouseButton.LeftButton,pos=start)
+        QTest.mouseMove(d.view,end)
+        QTest.mouseRelease(d.view,Qt.MouseButton.LeftButton,pos=end)
+        crop=list(w.project.tiles[0].image_crop)
+        assert abs(crop[2]-.5)<.01 and abs(crop[3]-.5)<.01
+        assert not w.project.layout and w.canvas.image is None
+        d.rotate_right.click(); assert w.project.tiles[0].rotation==90
+        d.undo_button.click(); assert w.project.tiles[0].rotation==0 and w.project.tiles[0].image_crop==crop
+        QTest.keyClick(d,Qt.Key.Key_Right); app.processEvents(); assert d.index==1
+        wait(app,lambda:d.view.image is not None)
+        d.rotate_left.click(); assert w.project.tiles[1].rotation==270
+        QTest.keyClick(d,Qt.Key.Key_Left); app.processEvents(); assert d.index==0
+        assert w.project.tiles[0].image_crop==crop
+        d.undo_button.click(); assert d.index==1 and w.project.tiles[1].rotation==0
+        d.undo_button.click(); assert d.index==0 and w.project.tiles[0].image_crop is None
+        d.crop([.1,.1,.8,.8]); d.accept(); w.save_pool.waitForDone()
+        assert CollageProject.load(w.recovery).tiles[0].image_crop==[.1,.1,.8,.8]
+        assert len(d.cache)<=3
+    finally:
+        if not d.closed: d.reject()
+        w.close()
+
+
+def test_quick_adjustment_missing_photo_navigation_and_click_guard(tmp_path):
+    from rapid_collage.adjustment import AdjustmentDialog
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    app=QApplication.instance(); paths=[]
+    for n in range(2):
+        path=tmp_path/f'{n}.png'; Image.new('RGB',(100,200),'blue').save(path); paths.append(path)
+    w=CollageWindow(recover=False); w.recovery=tmp_path/'recovery.json'; w.append_tiles(import_media(paths))
+    paths[0].unlink()
+    d=AdjustmentDialog(w); d.show()
+    try:
+        wait(app,lambda:'Could not load' in d.view.message)
+        assert not d.rotate_right.isEnabled()
+        d.next.click(); wait(app,lambda:d.view.image is not None)
+        QTest.mouseClick(d.view,Qt.MouseButton.LeftButton,pos=d.view.image_rect().center().toPoint())
+        assert w.project.tiles[1].image_crop is None and not d.history
+        assert not d.next.isEnabled()
+        d.previous.click(); assert 'Could not load' in d.view.message
+    finally: d.reject(); w.close()

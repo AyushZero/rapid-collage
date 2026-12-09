@@ -66,3 +66,13 @@ These are single-run wall-clock measurements on this development machine, using 
 - Existing video export/playback, layout bounds, persistence and short-window tests pass.
 - Inspected a generated 1366x640 desktop capture: main Generate preview action, ready status and bottom filmstrip remain visible. Rotation buttons were placed at the top of the sidebar for short windows.
 - Indicator is indeterminate during image generation; it does not claim a measurable percentage or ETA. Real personal media collections were not used in this check.
+
+
+## 9 December 2026 — quick image adjustment
+
+- Full suite: **34 passed** with generated media; native UI cases run in fresh processes.
+- Real mouse drags verify immediate normalized cropping without an Apply action, click rejection, clockwise/anticlockwise rotation, undo across images, arrow-key navigation, autosave and project reload.
+- Pixel tests verify repeated cropping, crop-then-rotate in both directions, resulting aspect ratios, and preservation of imported Rapid Batch source canvases.
+- Missing-source UI test verifies an inline error and continued navigation to the next image.
+- Inspected the adjustment window at 1000x640 logical pixels: large central image, side arrows, Undo above the two rotation buttons, all controls visible. Preview cache is bounded to three images with one decoding worker and no more than three pending loads.
+- Photo adjustments use the shared still-rendering path for PNG/JPEG and photo tiles in MP4; actual personal collections and every source codec were not tested.
